@@ -21,26 +21,28 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
-      # The runners have no GPU. pyproject.toml pins torch to the CUDA 12.8 index for local
-      # development, so CI installs the CPU wheel first and then the project with --no-sources.
+      # The runners have no GPU. The CUDA 12.8 index in pyproject.toml is a uv setting for local
+      # development; pip ignores it, so CI installs the CPU wheel first and the project after it.
       - name: Install CPU PyTorch
-        run: uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install project
-        run: uv pip install --no-sources -e ".[data,track,api,dev]"
+        run: python -m pip install -e ".[data,track,api,dev]"
 
       - name: Lint
-        run: ruff check src tests scripts
+        run: python -m ruff check src tests scripts
 
       # Tests that need MAESTRO, FluidSynth or a GPU skip themselves when those are absent.
       - name: Test
-        run: pytest -q
+        run: python -m pytest -q
 
   frontend:
     name: Frontend
@@ -49,9 +51,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
