@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neurosonic"
+version = "0.0.1"
+description = "NEUROSONIC AI: research platform for symbolic (MIDI) music generation"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "maple-rider-dev" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch>=2.7",          # CUDA 12.8+ build required for Blackwell (sm_120); installed from the index below
+    "numpy>=2.0",
+    "pyyaml>=6.0",
+    "tqdm>=4.66",
+    "nvidia-ml-py>=12.0",  # provides the `pynvml` module for GPU utilization/VRAM telemetry
+]
+
+[project.optional-dependencies]
+data = ["miditok>=3.0", "symusic>=0.5", "pretty_midi>=0.2.10", "pandas>=2.2"]
+track = ["tensorboard>=2.16"]
+api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+dev = ["pytest>=8.0", "ruff>=0.6", "httpx>=0.27"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: requires a CUDA GPU"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

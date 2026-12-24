@@ -1,0 +1,60 @@
+# ---- Datasets (never commit; see docs/DATASETS.md) ----
+maestro-v3.0.0/
+data/
+datasets/
+*.mid
+*.midi
+*.wav
+*.flac
+*.mp3
+*.sf2
+*.sf3
+
+# ---- External tools (FluidSynth, SoundFonts); see docs/SETUP.md ----
+tools/
+
+# ---- Experiments, checkpoints, generated output ----
+runs/
+checkpoints/
+outputs/
+generated/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npy
+*.npz
+
+# ---- Python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# ---- Node / frontend ----
+node_modules/
+frontend/dist/
+.vite/
+
+# ---- Secrets and local config ----
+.env
+.env.*
+!.env.example
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Test fixtures are small, generated MIDI files that are allowed
+!tests/fixtures/**/*.mid
+!tests/fixtures/**/*.midi
