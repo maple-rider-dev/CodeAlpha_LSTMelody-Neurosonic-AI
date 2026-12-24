@@ -33,6 +33,23 @@ Measured results only. Hardware: RTX 5060 Ti 16 GB, Core Ultra 7 270K Plus, 32 G
   bit-verified on CPU in tests.
 - Training telemetry: GPU util 94–97%, 171–174 W (180 W limit).
 
+#### Full baseline run `lstm_baseline_20261224_151750` (in progress)
+Config `configs/lstm_baseline.yaml`: BF16, batch 128, seq 512, 320 steps/epoch (40,960 windows),
+up to 30 epochs, early stopping patience 5. Validation = 2,000 fixed windows of the strict split.
+
+| Epoch | Train loss | Val loss | Time |
+|------:|-----------:|---------:|-----:|
+| 0 | 3.4554 | 2.8377 | 107 s |
+| 1 | 2.6360 | 2.5544 | 114 s |
+| 2 | 2.4001 | 2.4345 | 108 s |
+| 3 | 2.2731 | 2.3774 | 107 s |
+| 4 | 2.1834 | 2.3415 | 106 s |
+| 5 | 2.1195 | 2.3193 | 108 s |
+
+Validation loss is still improving but by less each epoch (−0.12, −0.06, −0.04, −0.02), and the
+validation–train gap has grown from −0.08 at epoch 1 to +0.20 at epoch 5. Final results and the
+evaluation report will be added when the run ends.
+
 ### M3 / M4 — evaluation, generation, rendering, API
 - Metrics module (validity, distribution overlap vs reference, repetition, diversity,
   transposition-invariant copy detection) unit-tested; **not yet run on a trained model**.
@@ -49,7 +66,7 @@ Measured results only. Hardware: RTX 5060 Ti 16 GB, Core Ultra 7 270K Plus, 32 G
 64 Python tests pass (`pytest`), including real FluidSynth rendering and API end-to-end on CPU.
 
 ## Next
-1. Full LSTM training run (≈30 epochs × ~110 s ≈ 1 h of GPU time).
-2. Evaluation script on validation prompts (metrics + copy detection) for the trained model.
+1. Finish the full LSTM training run (in progress, see M2).
+2. Run `scripts/evaluate.py` (committed `219b44d`) on the trained model's best checkpoint.
 3. Visual review of the UI in a browser.
 4. Profile generation speed.
