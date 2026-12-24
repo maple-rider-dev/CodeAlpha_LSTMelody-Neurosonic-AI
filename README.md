@@ -1,69 +1,215 @@
-# NEUROSONIC AI
+# 🎹 NEUROSONIC AI
+### Engineering Original Music Through Deep Learning
 
-NEUROSONIC AI is a deep learning-powered music generation project that creates original piano compositions using neural networks. Built with PyTorch and the MAESTRO v3.0.0 dataset, it explores sequence modeling, music representation learning, and custom AI model training to generate expressive compositions.
+**NEUROSONIC AI** is a deep learning-powered music generation system designed to compose original piano music using neural networks. Built with **PyTorch** and the **MAESTRO v3.0.0 dataset**, the project explores sequence modeling, symbolic music representation, model training, and generative AI to transform musical patterns into expressive compositions.
 
+Rather than relying on predefined musical templates, NEUROSONIC AI learns patterns from real piano performances and uses them to generate new musical continuations.
 
+---
 
-> **Status: milestones M0–M5 done.** A trained LSTM baseline, evaluation, generation with MIDI/WAV export, a FastAPI backend and a React studio UI. The Transformer (M6) is next. Everything below is measured and tested; see [docs/PROGRESS.md](docs/PROGRESS.md) for the full results.
+## ✨ Project Highlights
 
-## What exists
-- **Data pipeline (M1):** MAESTRO v3.0.0 inventory (corrupt/empty/duplicate checks) and a *strict* composition-disjoint train/validation/test split. The official split puts 5 compositions in more than one split; the strict split removes those, with 0 leaks. Split manifests are in `manifests/`.
-- **Tokenization:** REMI with 16 steps per beat (vocabulary of 347), sustain pedal folded into note durations, and a versioned on-disk token cache.
-- **LSTM baseline + trainer (M2):** a 23.8M-parameter, 3-layer LSTM. The trainer supports BF16/FP16/FP32 mixed precision (each one measured on this GPU before use), warmup and cosine learning-rate schedule, exact resume, early stopping, TensorBoard and a GPU memory cap.
-- **Evaluation (M3):** held-out loss, plus prompted continuations compared with the real continuation: note-statistic overlap, repetition, diversity, validity, and transposition-invariant detection of passages copied from the training set.
-- **Generation and rendering:** sampling (temperature, top-k, top-p), MIDI post-processing, and WAV rendering through FluidSynth.
-- **Backend (M4):** FastAPI on `127.0.0.1` for models, MIDI prompt uploads, generation jobs, history, audio and training metrics.
-- **Frontend (M5):** a React + TypeScript studio with a dashboard, generation studio (piano roll, waveform, player), history, training charts and model management.
+- **Deep Learning Music Generation** — Neural networks trained to learn musical structures and generate original piano compositions.
+- **Custom LSTM Architecture** — A 3-layer, 23.8M-parameter model trained on symbolic piano sequences.
+- **REMI Tokenization** — Musical events represented using a structured vocabulary of 347 tokens.
+- **Rigorous Data Engineering** — Composition-disjoint dataset splitting with zero train/validation/test leakage.
+- **Music Evaluation Framework** — Quantitative evaluation of musical patterns, diversity, repetition, and training-data similarity.
+- **MIDI & WAV Generation** — Generate, process, and render AI-composed music.
+- **Full-Stack AI Application** — FastAPI backend integrated with a React and TypeScript studio interface.
+- **Model Training Infrastructure** — Mixed-precision training, checkpoint recovery, learning-rate scheduling, and early stopping.
 
-## Baseline result (LSTM, MAESTRO strict split)
-Trained with BF16 for about 29 minutes; early stopping ended it after epoch 15, and the best checkpoint is from epoch 10.
+## 🧠 Model & Training Results
 
-| | Value |
-|---|---|
-| Validation loss / perplexity | 2.289 / 9.87 |
-| Next-token accuracy (validation) | 31.5% |
-| Note-statistic overlap with real continuations (pitch, duration, timing, velocity, interval) | 0.88–0.94 (1 = identical) |
-| Training-set copying (mean fraction of notes) | 1.2% (real unseen music: 1.0%) |
-| 4-note-pattern repetition | 0.028 (real music: 0.086) |
+**Current baseline: LSTM | Dataset: MAESTRO v3.0.0**
 
-The note statistics are close to real playing, but the model repeats itself about 3× less than real music, which suggests continuations that wander, with little structure. These numbers do not measure musical quality; listening does. Details and caveats are in [docs/PROGRESS.md](docs/PROGRESS.md).
+The initial LSTM model establishes a measurable baseline for future architectural improvements.
 
-## Setup (Windows)
-Requirements: [uv](https://docs.astral.sh/uv/), Node.js (for the UI), and an NVIDIA GPU (Blackwell needs the CUDA 12.8 PyTorch wheels, which `pyproject.toml` selects).
+| Evaluation Metric | Result |
+|---|---:|
+| Model Parameters | 23.8 Million |
+| Validation Loss | 2.289 |
+| Validation Perplexity | 9.87 |
+| Next-Token Accuracy | 31.5% |
+| Musical Note Statistics Overlap | 0.88–0.94 |
+| Training-Set Copying | 1.2% |
+| 4-Note Pattern Repetition | 0.028 |
+
+*These metrics evaluate statistical and generative behavior, not subjective musical quality. Listening-based evaluation remains important.*
+
+For detailed experimental results, methodology, and limitations, see [`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+## 🏗️ System Architecture
+
+NEUROSONIC AI follows an end-to-end generative AI pipeline:
+
+**Dataset → Preprocessing → Tokenization → Model Training → Evaluation → Music Generation → Audio Rendering**
+
+### Core Components
+
+| Component | Technology | Purpose |
+|---|---|---|
+| Deep Learning | PyTorch | Neural network development and training |
+| Dataset | MAESTRO v3.0.0 | Professional piano performance data |
+| Representation | REMI | Symbolic music tokenization |
+| Model | LSTM | Sequential music generation |
+| Backend | FastAPI | Model and generation API |
+| Frontend | React + TypeScript | Interactive music studio |
+| Audio | MIDI / WAV / FluidSynth | Music export and rendering |
+| Evaluation | Custom metrics | Generative performance analysis |
+
+## 🎼 Interactive Music Studio
+
+The project includes a dedicated web-based interface for interacting with the music generation system.
+
+- **Dashboard:** Overview of models, generation activity, and training metrics.
+- **Generation Studio:** Generate compositions with configurable sampling parameters.
+- **Piano Roll:** Visualize generated MIDI sequences.
+- **Audio Player:** Listen to generated compositions and inspect waveforms.
+- **Generation History:** Access previously generated compositions.
+- **Model Management:** Monitor and manage available models.
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Python 3.12
+- [uv](https://docs.astral.sh/uv/)
+- Node.js and npm
+- NVIDIA CUDA-compatible PyTorch environment
+- MAESTRO v3.0.0 dataset
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/maple-rider-dev/NEUROSONIC-AI.git
+cd NEUROSONIC-AI
+```
+
+### 2. Set Up the Python Environment
 
 ```powershell
 uv python install 3.12
 uv venv --python 3.12 .venv
+
 uv pip install --python .venv\Scripts\python.exe -e ".[data,track,api,dev]"
-.venv\Scripts\python.exe scripts\gpu_smoke_test.py   # what this GPU actually supports
+```
+
+### 3. Verify the Environment
+
+```powershell
+.venv\Scripts\python.exe scripts\gpu_smoke_test.py
 .venv\Scripts\python.exe -m pytest
 ```
 
-Optional, for WAV audio: install [FluidSynth](https://github.com/FluidSynth/fluidsynth/releases) and a General MIDI SoundFont (for example FluidR3_GM), then set `NEUROSONIC_FLUIDSYNTH_BIN` and `NEUROSONIC_SOUNDFONT` in `.env` (copy `.env.example`). [docs/SETUP.md](docs/SETUP.md) has the exact versions used.
+### 4. Prepare the Dataset
 
-## Usage
+Place the MAESTRO v3.0.0 dataset inside the project root as `maestro-v3.0.0/`.
+
+Run the dataset inventory:
+
 ```powershell
-# 1. Check the dataset and build the splits (MAESTRO in maestro-v3.0.0/)
 .venv\Scripts\python.exe scripts\inventory_maestro.py
-# 2. Tokenize into the cache (defaults: strict split, REMI, 16 steps per beat)
-.venv\Scripts\python.exe scripts\preprocess_maestro.py
-# 3. Train (override settings with --set train.batch_size=64;
-#    resume with --resume runs\<run id>\checkpoints\last.pt)
-.venv\Scripts\python.exe scripts\train.py --config configs\lstm_baseline.yaml
-# 4. Evaluate a run against real continuations
-.venv\Scripts\python.exe scripts\evaluate.py --run runs\<run id>
-# 5. Backend, then the UI at http://localhost:5173
-.venv\Scripts\python.exe scripts\serve.py
-cd frontend; npm install; npm run dev
 ```
 
-The token cache folder name is a hash of the tokenizer settings and file list, so the same data and settings rebuild to the same folder used in `configs/lstm_baseline.yaml`.
+Preprocess and tokenize the dataset:
 
-## Datasets
-Datasets are **not** included and are never committed. MAESTRO v3.0.0 (MIDI) is expected at `maestro-v3.0.0/` in the repo root. MAESTRO is licensed **CC BY-NC-SA 4.0**, so any model weights trained on it inherit non-commercial, share-alike terms. Trained checkpoints are not published in this repository.
+```powershell
+.venv\Scripts\python.exe scripts\preprocess_maestro.py
+```
 
-## Roadmap
-~~M0 scaffold~~ → ~~M1 MAESTRO data pipeline~~ → ~~M2 LSTM baseline + trainer~~ → ~~M3 evaluation, generation, MIDI/WAV export~~ → ~~M4 FastAPI backend~~ → ~~M5 React studio UI~~ → **M6 Transformer** → M7 more datasets + conditioning → M8 multitrack, CI, docs.
+### 5. Train the LSTM Model
 
-## License
-Code: MIT © maple-rider-dev. Datasets and trained weights keep their own licenses.
+```powershell
+.venv\Scripts\python.exe scripts\train.py --config configs\lstm_baseline.yaml
+```
+
+### 6. Evaluate the Model
+
+```powershell
+.venv\Scripts\python.exe scripts\evaluate.py --run runs\<run-id>
+```
+
+### 7. Launch the Application
+
+Start the backend:
+
+```powershell
+.venv\Scripts\python.exe scripts\serve.py
+```
+
+Launch the frontend in a separate terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open the application at:
+
+`http://localhost:5173`
+
+For complete setup instructions, refer to [`docs/SETUP.md`](docs/SETUP.md).
+
+## 📈 Development Roadmap
+
+| Milestone | Description | Status |
+|---|---|---|
+| M0 | Project Foundation | ✅ Completed |
+| M1 | Dataset Engineering & Preprocessing | ✅ Completed |
+| M2 | LSTM Architecture & Training Pipeline | ✅ Completed |
+| M3 | Evaluation & Music Generation | ✅ Completed |
+| M4 | FastAPI Backend | ✅ Completed |
+| M5 | React Music Studio | ✅ Completed |
+| M6 | Transformer Architecture | 🔄 Next |
+| M7 | Additional Datasets & Conditional Generation | 📌 Planned |
+| M8 | Multitrack Generation, CI & Documentation | 📌 Planned |
+
+**Next Research Direction:** Developing a Transformer-based architecture to improve long-range musical dependencies, composition structure, and generation diversity.
+
+## 🔬 Research & Engineering Focus
+
+NEUROSONIC AI explores several important areas of modern AI engineering:
+
+- Sequential deep learning and generative modeling.
+- Symbolic music representation and tokenization.
+- Dataset quality, leakage prevention, and reproducibility.
+- Model optimization and mixed-precision training.
+- Quantitative evaluation of generative systems.
+- End-to-end deployment of machine learning models.
+- Integration of AI models into interactive software products.
+
+## 📂 Project Documentation
+
+- [`docs/PROGRESS.md`](docs/PROGRESS.md) — Development milestones, experimental results, and evaluation details.
+- [`docs/SETUP.md`](docs/SETUP.md) — Environment configuration and installation instructions.
+- [`configs/`](configs/) — Model training configurations.
+- [`manifests/`](manifests/) — Dataset split manifests.
+
+## ⚖️ Dataset & Licensing
+
+**Source Dataset:** [MAESTRO v3.0.0](https://magenta.tensorflow.org/datasets/maestro)
+
+The MAESTRO dataset is distributed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)** license.
+
+Dataset files are not included in this repository. Trained model checkpoints are also not published.
+
+The source code is licensed under the **MIT License**. Dataset and model artifacts remain subject to their respective licensing terms.
+
+## 👨‍💻 Author
+
+**maple-rider-dev**
+
+Building at the intersection of Deep Learning, Generative AI, and Software Engineering.
+
+[GitHub Profile](https://github.com/maple-rider-dev)
+
+---
+
+<p align="center">
+
+**NEUROSONIC AI**
+
+*Where Neural Networks Meet Musical Creativity.*
+
+</p>
