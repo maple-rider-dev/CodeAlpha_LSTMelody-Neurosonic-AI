@@ -25,7 +25,13 @@ def _cache(tmp_path):
     return d
 
 
-def _cfg(tmp_path, cache, **train):
+LSTM = {"type": "lstm", "params": {"emb_dim": 16, "hidden_dim": 32, "num_layers": 2,
+                                   "dropout": 0.1, "tie_weights": True}}
+TRANSFORMER = {"type": "transformer", "params": {"d_model": 32, "n_layers": 2, "n_heads": 4,
+                                                 "dropout": 0.1, "max_len": 16}}
+
+
+def _cfg(tmp_path, cache, model=LSTM, **train):
     t = {"batch_size": 4, "epochs": 3, "lr": 3e-3, "warmup_steps": 2, "log_every_steps": 2,
          "precision": "fp32", "early_stopping_patience": 0, "seed": 7}
     t.update(train)
@@ -33,8 +39,7 @@ def _cfg(tmp_path, cache, **train):
         "name": "t", "runs_dir": str(tmp_path / "runs"),
         "data": {"cache_dir": str(cache), "seq_len": 16, "train_samples_per_epoch": 32,
                  "val_max_windows": 8, "num_workers": 0, "pin_memory": False},
-        "model": {"type": "lstm", "params": {"emb_dim": 16, "hidden_dim": 32, "num_layers": 2,
-                                             "dropout": 0.1, "tie_weights": True}},
+        "model": model,
         "train": t,
     })
 
@@ -74,11 +79,19 @@ def test_training_reduces_loss_and_writes_artifacts(tmp_path):
     assert json.loads((run / "status.json").read_text())["state"] == "completed"
 
 
-def test_resume_is_exact(tmp_path):
+def test_transformer_trains(tmp_path):
     cache = _cache(tmp_path)
-    a = Trainer(_cfg(tmp_path / "a", cache), device="cpu", max_steps=6)
+    tr = Trainer(_cfg(tmp_path, cache, model=TRANSFORMER), device="cpu")
+    h = tr.fit()["history"]
+    assert len(h) == 3 and h[-1]["val_loss"] < h[0]["val_loss"]
+
+
+@pytest.mark.parametrize("model", [LSTM, TRANSFORMER], ids=["lstm", "transformer"])
+def test_resume_is_exact(tmp_path, model):
+    cache = _cache(tmp_path)
+    a = Trainer(_cfg(tmp_path / "a", cache, model=model), device="cpu", max_steps=6)
     a.fit()
-    b = Trainer(_cfg(tmp_path / "b", cache), device="cpu", max_steps=3)
+    b = Trainer(_cfg(tmp_path / "b", cache, model=model), device="cpu", max_steps=3)
     b.fit()
     b2 = Trainer(None, resume=b.run_dir / "checkpoints" / "last.pt", device="cpu", max_steps=6)
     b2.fit()

@@ -122,8 +122,28 @@ What this shows and does not show:
 - Verified through the Vite proxy against the running backend (health, models, generations,
   run metrics, WAV download). **Not visually inspected yet**: no browser in this session.
 
+### M6 — Transformer (in progress)
+- `src/neurosonic/models/transformer.py`: decoder-only, pre-LayerNorm, rotary position
+  embeddings, GELU MLP, tied embeddings, attention through PyTorch SDPA. The baseline config
+  (`configs/transformer_baseline.yaml`, d_model 512, 8 layers, 8 heads) has **25.4M** parameters
+  (LSTM: 23.8M) and uses the same data, split, sequence length (512) and tokens per epoch.
+- Generation uses a KV cache. When the cache would exceed the training window, it keeps the
+  most recent half and recomputes it from position 0, so every prediction is computed exactly
+  as in training. Tests check that cached and uncached logits match, including after an overflow.
+- VRAM sweep (`runs/benchmarks/vram_sweep_transformer_20261224_173928.json`, seq 512):
+  BF16 batch 64 = 6.0 GB, ~106k tok/s; batch 128 = 11.7 GB, ~108k tok/s; batch 256 OOM.
+  FP32 batch 64 = 10.3 GB, ~54k tok/s; batch 128 OOM. Seq 1024: BF16 batch 64 = 11.7 GB.
+  The config uses batch 64 × 2 accumulation steps (the LSTM's effective batch of 128).
+- Attention kernels at this shape (BF16, fwd+bwd): cuDNN 4.2 ms, memory-efficient 5.0 ms,
+  math 37.1 ms. Attention is a small part of a step; the memory is ordinary activation storage.
+- Applying the rotary embedding in BF16 instead of FP32: 15% faster steps (125k vs 108k tok/s),
+  same peak memory. Adopted.
+- About 0.53 s per optimizer step in BF16 training, ~124k tok/s, GPU 98%: an epoch takes about
+  2.8 min, against 1.8 min for the LSTM.
+
 ### Tests
-64 Python tests pass (`pytest`), including real FluidSynth rendering and API end-to-end on CPU.
+75 Python tests pass (`pytest`, on CPU), including real FluidSynth rendering, API end-to-end, and
+the Transformer (causality, KV cache, training, exact resume). 6 frontend tests pass (`npm test`).
 
 ## Next
 1. Listen to the 6 saved sample pairs (`runs/lstm_baseline_20261224_151750/eval/samples_validation_best/`).

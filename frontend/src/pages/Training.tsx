@@ -78,7 +78,7 @@ export default function Training({ navigate, selectedId }: { navigate: Navigate;
         <div>
           <h1>Training</h1>
           <p>Read-only view of runs under <span className="mono">runs/</span>. Training runs as its own process:
-            <span className="mono"> scripts\train.py --config configs\lstm_baseline.yaml</span></p>
+            <span className="mono"> scripts\train.py --config configs\&lt;lstm|transformer&gt;_baseline.yaml</span></p>
         </div>
         <button className="btn" onClick={() => { runs.reload(); detail.reload(); }}><IconRefresh />Refresh</button>
       </div>

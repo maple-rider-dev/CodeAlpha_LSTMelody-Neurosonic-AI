@@ -1,9 +1,11 @@
 """Autoregressive token sampling.
 
 Stateful models (forward returns ``(logits, state)``, e.g. the LSTM) are run incrementally: the
-prompt is consumed once, then one token per step with the carried state. Stateless models (forward
-returns logits) are re-run on the last ``context_limit`` tokens each step; a KV cache for the
-Transformer is a later optimization.
+prompt is consumed once, then one token per step with the carried state. Models with a
+``new_cache(window)`` method (the Transformer) are run the same way, with a KV cache whose window
+is ``context_limit``. Any other model (forward returns logits) is re-run on the last
+``context_limit`` tokens at every step, which is slow; ``use_cache=False`` forces that path for
+Transformers too, as a reference.
 """
 
 from __future__ import annotations
@@ -23,7 +25,8 @@ class SamplingConfig:
     seed: int | None = None
     eos_id: int | None = None
     forbid_ids: list[int] = field(default_factory=list)   # e.g. PAD/BOS, never sampled
-    context_limit: int | None = None  # for stateless models
+    context_limit: int | None = None  # for stateless / KV-cached models
+    use_cache: bool = True            # use the model's KV cache if it has one
 
     def validate(self) -> None:
         if self.max_new_tokens < 1:
@@ -82,7 +85,11 @@ def generate(model: torch.nn.Module, prompt: list[int] | list[list[int]], cfg: S
     else:
         ctx = torch.tensor(prompts[0], dtype=torch.long, device=device).unsqueeze(0).repeat(cfg.num_samples, 1)
     B = ctx.size(0)
-    out = model(ctx if cfg.context_limit is None else ctx[:, -cfg.context_limit:])
+    first = ctx if cfg.context_limit is None else ctx[:, -cfg.context_limit:]
+    if cfg.use_cache and hasattr(model, "new_cache"):
+        out = model(first, model.new_cache(cfg.context_limit))
+    else:
+        out = model(first)
     stateful = isinstance(out, tuple)
     logits, state = (out[0], out[1]) if stateful else (out, None)
     logits = logits[:, -1].float()

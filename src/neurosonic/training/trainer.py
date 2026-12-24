@@ -27,13 +27,14 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-from ..models.lstm import LSTMConfig, LSTMLM
+from ..models.lstm import LSTMLM, LSTMConfig
+from ..models.transformer import TransformerConfig, TransformerLM
 from ..tokenization.cache import load_cache_meta
 from .config import ExperimentConfig, from_dict, save_config
 from .dataset import IGNORE_INDEX, RandomWindowDataset, SequentialWindowDataset
 from .telemetry import GPUMonitor
 
-MODEL_REGISTRY = {"lstm": (LSTMConfig, LSTMLM)}
+MODEL_REGISTRY = {"lstm": (LSTMConfig, LSTMLM), "transformer": (TransformerConfig, TransformerLM)}
 _DTYPES = {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}
 
 

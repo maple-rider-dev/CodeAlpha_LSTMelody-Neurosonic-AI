@@ -1,5 +1,6 @@
 """Sequence models for symbolic music generation."""
 
-from .lstm import LSTMConfig, LSTMLM
+from .lstm import LSTMLM, LSTMConfig
+from .transformer import TransformerConfig, TransformerLM
 
-__all__ = ["LSTMConfig", "LSTMLM"]
+__all__ = ["LSTMLM", "LSTMConfig", "TransformerConfig", "TransformerLM"]

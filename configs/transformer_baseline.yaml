@@ -1,0 +1,45 @@
+# Stage 2 baseline: decoder-only Transformer on MAESTRO (strict split).
+# Same data, split, tokenizer, sequence length and token budget per epoch as lstm_baseline.yaml, and
+# a similar parameter count (25.4M vs 23.8M), so the two models compare like for like.
+# Batch from vram_sweep 2026-12-24 (bf16, seq 512): batch 64 = 6.0 GB, batch 128 = 11.7 GB, both
+# ~106-108k tok/s. 64 x 2 accumulation steps gives the LSTM's effective batch of 128 with half the
+# memory and the same throughput.
+name: transformer_baseline
+runs_dir: runs
+data:
+  cache_dir: data/processed/maestro-v3.0.0/b21c97c6d674a04e   # strict split, REMI-16, vocab 347
+  seq_len: 512
+  train_samples_per_epoch: 40960   # same as the LSTM: ~21M tokens per epoch
+  val_max_windows: 2000
+  num_workers: 4
+  pin_memory: true
+model:
+  type: transformer
+  params:
+    d_model: 512
+    n_layers: 8
+    n_heads: 8
+    ffn_mult: 4
+    dropout: 0.1
+    max_len: 512                  # = seq_len; also the KV-cache window for generation
+    tie_weights: true
+train:
+  batch_size: 64
+  grad_accum_steps: 2
+  epochs: 30
+  lr: 0.0006
+  min_lr_ratio: 0.05
+  warmup_steps: 300
+  weight_decay: 0.1
+  betas: [0.9, 0.98]
+  grad_clip: 1.0
+  precision: bf16                 # to be confirmed for this model by the precision check
+  allow_tf32: false
+  max_vram_fraction: 0.9
+  early_stopping_patience: 5
+  min_delta: 0.001
+  log_every_steps: 50
+  checkpoint_every_steps: 1000
+  seed: 1234
+  deterministic: false
+notes: "Transformer baseline v0; hyperparameters not yet tuned."
