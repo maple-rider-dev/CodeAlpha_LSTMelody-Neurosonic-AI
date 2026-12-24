@@ -122,7 +122,7 @@ What this shows and does not show:
 - Verified through the Vite proxy against the running backend (health, models, generations,
   run metrics, WAV download). **Not visually inspected yet**: no browser in this session.
 
-### M6 — Transformer (in progress)
+### M6 — Transformer
 - `src/neurosonic/models/transformer.py`: decoder-only, pre-LayerNorm, rotary position
   embeddings, GELU MLP, tied embeddings, attention through PyTorch SDPA. The baseline config
   (`configs/transformer_baseline.yaml`, d_model 512, 8 layers, 8 heads) has **25.4M** parameters
@@ -138,8 +138,83 @@ What this shows and does not show:
   math 37.1 ms. Attention is a small part of a step; the memory is ordinary activation storage.
 - Applying the rotary embedding in BF16 instead of FP32: 15% faster steps (125k vs 108k tok/s),
   same peak memory. Adopted.
-- About 0.53 s per optimizer step in BF16 training, ~124k tok/s, GPU 98%: an epoch takes about
-  2.8 min, against 1.8 min for the LSTM.
+- About 0.53 s per optimizer step in BF16 training, ~124k tok/s, GPU 98–100%, 6.1 GB peak: an
+  epoch takes about 3.1 min including validation, against 1.8 min for the LSTM.
+- Precision check, 1 epoch (seed 1234): val loss **BF16 2.7578 vs FP32 2.7564**, 192 s vs 430 s.
+  The gap (0.0014) is smaller than the LSTM's (0.009). BF16 adopted.
+
+#### Full baseline run `transformer_baseline_20261224_175208`
+
+| Epoch | Train loss | Val loss | LSTM val loss | Time |
+|------:|-----------:|---------:|--------------:|-----:|
+| 0 | 3.3312 | 2.7833 | 2.8377 | 194 s |
+| 1 | 2.5612 | 2.4733 | 2.5544 | 193 s |
+| 2 | 2.2777 | 2.3203 | 2.4345 | 186 s |
+| 3 | 2.1177 | 2.2352 | 2.3774 | 186 s |
+| 4 | 2.0082 | 2.1928 | 2.3415 | 186 s |
+| 5 | 1.9286 | 2.1852 | 2.3193 | 186 s |
+| 6 | 1.8683 | 2.1755 | 2.3047 | 185 s |
+| **7** | **1.8162** | **2.1718** | 2.3021 | 184 s |
+| 8 | 1.7741 | 2.1789 | 2.3005 | 185 s |
+| 9 | 1.7373 | 2.1826 | 2.2945 | 184 s |
+| 10 | 1.7015 | 2.1984 | 2.2886 | 183 s |
+| 11 | 1.6720 | 2.2034 | 2.2877 | 186 s |
+| 12 | 1.6464 | 2.2113 | 2.2934 | 185 s |
+
+- **Stopped by early stopping after epoch 12**, exit code 0. Best checkpoint: epoch 7
+  (step 2,560), val loss **2.1718**, 0.117 below the LSTM's best (2.2886, epoch 10). Passed the
+  LSTM's best at epoch 3. About 40 min of training.
+- It overfits sooner and harder than the LSTM: from epoch 8, val loss rises while train loss
+  keeps falling, and the val–train gap reaches 0.56 at epoch 12 (LSTM: 0.45 at its last epoch).
+  The next gains are more likely from regularisation or data (for example transposition
+  augmentation) than from a bigger model.
+
+#### Evaluation of the best checkpoint, against the LSTM
+Report: `runs/transformer_baseline_20261224_175208/eval/eval_validation_20261224_183352.json`.
+Same 48 validation prompts, sampling settings and seed as the LSTM evaluation (checked: the
+prompt file lists are identical).
+
+| Measure | Transformer | LSTM | Real continuation |
+|---|---:|---:|---:|
+| Validation loss (whole split) | **2.173** | 2.289 | — |
+| Perplexity | **8.79** | 9.87 | — |
+| Next-token accuracy | **34.8%** | 31.5% | — |
+| Valid continuations | 95.8% | 97.9% | 95.8% |
+| 4-gram repetition | **0.092** | 0.028 | 0.086 |
+| 8-gram repetition | **0.030** | 0.008 | 0.027 |
+| Pairwise pitch-class divergence (diversity) | 0.25 | 0.19 | 0.23 |
+| Notes per second | 9.1 | 7.6 | 8.1 |
+| Median note duration | 0.33 s | **0.45 s** | 0.43 s |
+| Silence ratio | 0.32 | **0.25** | 0.26 |
+| Pitch range (semitones) | 50.9 | 52.9 | 57.9 |
+| Copied from train, mean / max fraction | 1.7% / 32.6% | 1.2% / 23.0% | 1.0% / 15.7% |
+| Longest copied run (max) | 66 notes | 44 notes | 32 notes |
+| Generation, 48 × 1,024 tokens batched | 11.0 s | 3.6 s | — |
+
+Histogram overlap with the real continuations (1 = identical):
+
+| | Pitch | Pitch class | Duration | Inter-onset | Velocity | Interval |
+|---|---:|---:|---:|---:|---:|---:|
+| Transformer | 0.89 | 0.94 | 0.80 | 0.88 | 0.90 | 0.93 |
+| LSTM | 0.88 | 0.91 | 0.91 | 0.94 | 0.91 | 0.92 |
+
+What this shows and does not show:
+- **Better prediction:** lower loss and higher accuracy on the whole held-out split.
+- **Repetition now matches real music.** The LSTM repeated itself about 3× less than real
+  playing; the Transformer's 4- and 8-gram repetition is within about 10% of the real continuations.
+  This is the clearest change, and it points to more motivic structure.
+- **Rhythm got worse.** Notes are shorter (median 0.33 s vs 0.43 s real) and denser, with more
+  silence; duration and inter-onset overlap fell from 0.91/0.94 to 0.80/0.88. The LSTM matched
+  real timing more closely.
+- **More copying than real music.** Mean copied fraction is 1.7% against 1.0% for real unseen
+  music, and the longest match with a training file is 66 notes (real: 32). Consistent with its
+  stronger overfitting; it needs listening and per-sample checks before use. The report does not
+  yet say which continuation has the 66-note match.
+- Generation is 3× slower than the LSTM in this batched setting (8 attention layers plus the
+  cache recompute on overflow), but still about 4.5k tokens/s across the batch.
+- None of this measures musical quality; that needs listening. The 6 saved pairs (prompt + model
+  continuation, prompt + real continuation) are rendered to WAV in
+  `outputs/transformer_baseline_samples/` (not tracked), next to `outputs/lstm_baseline_samples/`.
 
 ### Tests
 75 Python tests pass (`pytest`, on CPU), including real FluidSynth rendering, API end-to-end, and
@@ -148,6 +223,9 @@ the Transformer (causality, KV cache, training, exact resume). 6 frontend tests 
 ## Next
 1. Listen to the 6 saved sample pairs (`runs/lstm_baseline_20261224_151750/eval/samples_validation_best/`).
 2. Record per-sample results in the evaluation report (validity reasons, copied runs), so the
-   2 failing real continuations and the 44-note training match can be found and checked.
-3. Visual review of the UI in a browser.
-4. Profile generation speed.
+   2 failing real continuations and the longest training matches (44 notes LSTM, 66 notes
+   Transformer) can be found and checked.
+3. Listen to the Transformer samples against the LSTM ones (`outputs/*_baseline_samples/`).
+4. Reduce Transformer overfitting: transposition augmentation, more dropout, then compare.
+5. Visual review of the UI in a browser.
+6. Profile generation speed.

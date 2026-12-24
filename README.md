@@ -11,6 +11,7 @@ Rather than relying on predefined musical templates, NEUROSONIC AI learns patter
 
 - **Deep Learning Music Generation** — Neural networks trained to learn musical structures and generate original piano compositions.
 - **Custom LSTM Architecture** — A 3-layer, 23.8M-parameter model trained on symbolic piano sequences.
+- **Custom Transformer Architecture** — An 8-layer, 25.4M-parameter decoder with rotary position embeddings and KV-cached generation, trained on the same data for a like-for-like comparison.
 - **REMI Tokenization** — Musical events represented using a structured vocabulary of 347 tokens.
 - **Rigorous Data Engineering** — Composition-disjoint dataset splitting with zero train/validation/test leakage.
 - **Music Evaluation Framework** — Quantitative evaluation of musical patterns, diversity, repetition, and training-data similarity.
@@ -20,19 +21,23 @@ Rather than relying on predefined musical templates, NEUROSONIC AI learns patter
 
 ## 🧠 Model & Training Results
 
-**Current baseline: LSTM | Dataset: MAESTRO v3.0.0**
+**Models: LSTM and Transformer | Dataset: MAESTRO v3.0.0**
 
-The initial LSTM model establishes a measurable baseline for future architectural improvements.
+Both models are trained on the same data, split, tokenizer and token budget, and evaluated on the same 48 validation prompts, so the results compare like for like.
 
-| Evaluation Metric | Result |
-|---|---:|
-| Model Parameters | 23.8 Million |
-| Validation Loss | 2.289 |
-| Validation Perplexity | 9.87 |
-| Next-Token Accuracy | 31.5% |
-| Musical Note Statistics Overlap | 0.88–0.94 |
-| Training-Set Copying | 1.2% |
-| 4-Note Pattern Repetition | 0.028 |
+| Evaluation Metric | LSTM | Transformer | Real Music |
+|---|---:|---:|---:|
+| Model Parameters | 23.8 Million | 25.4 Million | — |
+| Validation Loss | 2.289 | **2.173** | — |
+| Validation Perplexity | 9.87 | **8.79** | — |
+| Next-Token Accuracy | 31.5% | **34.8%** | — |
+| Musical Note Statistics Overlap | 0.88–0.94 | 0.80–0.94 | — |
+| 4-Note Pattern Repetition | 0.028 | **0.092** | 0.086 |
+| Median Note Duration | **0.45 s** | 0.33 s | 0.43 s |
+| Training-Set Copying | 1.2% | 1.7% | 1.0% |
+| Training Time | ~29 min | ~40 min | — |
+
+**What changed with the Transformer:** it predicts the music better, and its repetition of musical patterns now matches real playing, where the LSTM repeated itself about 3× less. Its rhythm is less faithful, with shorter, denser notes, and it copies slightly more from the training set. It also overfits sooner, so the best checkpoint came at epoch 7.
 
 *These metrics evaluate statistical and generative behavior, not subjective musical quality. Listening-based evaluation remains important.*
 
@@ -51,7 +56,7 @@ NEUROSONIC AI follows an end-to-end generative AI pipeline:
 | Deep Learning | PyTorch | Neural network development and training |
 | Dataset | MAESTRO v3.0.0 | Professional piano performance data |
 | Representation | REMI | Symbolic music tokenization |
-| Model | LSTM | Sequential music generation |
+| Models | LSTM, Transformer | Sequential music generation |
 | Backend | FastAPI | Model and generation API |
 | Frontend | React + TypeScript | Interactive music studio |
 | Audio | MIDI / WAV / FluidSynth | Music export and rendering |
@@ -81,8 +86,8 @@ The project includes a dedicated web-based interface for interacting with the mu
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/maple-rider-dev/NEUROSONIC-AI.git
-cd NEUROSONIC-AI
+git clone https://github.com/maple-rider-dev/CodeAlpha_LSTMelody-Neurosonic-AI.git
+cd CodeAlpha_LSTMelody-Neurosonic-AI
 ```
 
 ### 2. Set Up the Python Environment
@@ -117,10 +122,14 @@ Preprocess and tokenize the dataset:
 .venv\Scripts\python.exe scripts\preprocess_maestro.py
 ```
 
-### 5. Train the LSTM Model
+### 5. Train a Model
 
 ```powershell
+# LSTM baseline
 .venv\Scripts\python.exe scripts\train.py --config configs\lstm_baseline.yaml
+
+# Transformer
+.venv\Scripts\python.exe scripts\train.py --config configs\transformer_baseline.yaml
 ```
 
 ### 6. Evaluate the Model
@@ -161,11 +170,11 @@ For complete setup instructions, refer to [`docs/SETUP.md`](docs/SETUP.md).
 | M3 | Evaluation & Music Generation | ✅ Completed |
 | M4 | FastAPI Backend | ✅ Completed |
 | M5 | React Music Studio | ✅ Completed |
-| M6 | Transformer Architecture | 🔄 Next |
-| M7 | Additional Datasets & Conditional Generation | 📌 Planned |
+| M6 | Transformer Architecture | ✅ Completed |
+| M7 | Additional Datasets & Conditional Generation | 🔄 Next |
 | M8 | Multitrack Generation, CI & Documentation | 📌 Planned |
 
-**Next Research Direction:** Developing a Transformer-based architecture to improve long-range musical dependencies, composition structure, and generation diversity.
+**Next Research Direction:** The Transformer brought musical repetition in line with real playing, but it overfits after 7 epochs and its rhythm is less faithful than the LSTM's. The next steps are regularisation and data, such as transposition augmentation and additional datasets, rather than a larger model.
 
 ## 🔬 Research & Engineering Focus
 
