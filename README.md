@@ -1,7 +1,7 @@
 # 🎹 NEUROSONIC AI
 ### Engineering Original Music Through Deep Learning
 
-**NEUROSONIC AI** is a deep learning-powered music generation system designed to compose original piano music using neural networks. Built with **PyTorch** and the **MAESTRO v3.0.0 dataset**, the project explores sequence modeling, symbolic music representation, model training, and generative AI to transform musical patterns into expressive compositions.
+**NEUROSONIC AI** is a deep learning-powered music generation system that composes original piano and multi-instrument music with neural networks. Built with **PyTorch** on the **MAESTRO v3.0.0** and **Lakh MIDI** datasets, the project explores sequence modeling, symbolic music representation, model training, and generative AI to transform musical patterns into expressive compositions.
 
 Rather than relying on predefined musical templates, NEUROSONIC AI learns patterns from real piano performances and uses them to generate new musical continuations.
 
@@ -12,8 +12,9 @@ Rather than relying on predefined musical templates, NEUROSONIC AI learns patter
 - **Deep Learning Music Generation** — Neural networks trained to learn musical structures and generate original piano compositions.
 - **Custom LSTM Architecture** — A 3-layer, 23.8M-parameter model trained on symbolic piano sequences.
 - **Custom Transformer Architecture** — An 8-layer, 25.4M-parameter decoder with rotary position embeddings and KV-cached generation, trained on the same data for a like-for-like comparison.
-- **REMI Tokenization** — Musical events represented using a structured vocabulary of 347 tokens.
-- **Rigorous Data Engineering** — Composition-disjoint dataset splitting with zero train/validation/test leakage.
+- **Conditional Multi-Instrument Generation** — A joint model trained on MAESTRO and Lakh MIDI that takes a style, a composer and the instruments to play (16 General MIDI families plus drums) as control tokens.
+- **REMI Tokenization** — Musical events represented as structured tokens: 347 for solo piano, 678 for multi-instrument music with tempo, time signature and control tokens.
+- **Rigorous Data Engineering** — Leakage-safe splits: composition-disjoint for MAESTRO; song-grouped with melody near-duplicate removal for Lakh MIDI.
 - **Music Evaluation Framework** — Quantitative evaluation of musical patterns, diversity, repetition, and training-data similarity.
 - **MIDI & WAV Generation** — Generate, process, and render AI-composed music.
 - **Full-Stack AI Application** — FastAPI backend integrated with a React and TypeScript studio interface.
@@ -41,6 +42,22 @@ Both models are trained on the same data, split, tokenizer and token budget, and
 
 *These metrics evaluate statistical and generative behavior, not subjective musical quality. Listening-based evaluation remains important.*
 
+### Transposition augmentation
+
+Shifting each training window by up to ±5 semitones lowered the Transformer's validation loss from **2.173 to 2.008** and brought its timing closer to real playing. It also showed a weakness: 2 of 48 samples fell into long trills, which the evaluation now measures.
+
+### Conditional multi-instrument model (MAESTRO + Lakh MIDI)
+
+| Evaluation Metric | Result |
+|---|---:|
+| Training data | 16,124 pieces, 375M tokens |
+| Instrument precision (plays only requested instruments) | **98.6%** (real songs: 100%) |
+| Instrument recall in the first ~10 s | 69.3% (real songs: 73.7%) |
+| Largest share of melody from any one training piece | 8.0–8.6% (real music: 4.6–12.9%) |
+| Training Time | ~3.3 h (30 epochs) |
+
+Ask for piano, bass and drums in Lakh style and you get exactly those three tracks. Known weaknesses: it adds drums more often than real songs do, and repeats short patterns more than real pop music.
+
 For detailed experimental results, methodology, and limitations, see [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 ## 🏗️ System Architecture
@@ -55,6 +72,7 @@ NEUROSONIC AI follows an end-to-end generative AI pipeline:
 |---|---|---|
 | Deep Learning | PyTorch | Neural network development and training |
 | Dataset | MAESTRO v3.0.0 | Professional piano performance data |
+| Dataset | Lakh MIDI v0.1 (Clean) | Multi-instrument pop and rock arrangements |
 | Representation | REMI | Symbolic music tokenization |
 | Models | LSTM, Transformer | Sequential music generation |
 | Backend | FastAPI | Model and generation API |
@@ -130,6 +148,9 @@ Preprocess and tokenize the dataset:
 
 # Transformer
 .venv\Scripts\python.exe scripts\train.py --config configs\transformer_baseline.yaml
+
+# Conditional multi-instrument model (needs Lakh MIDI: inventory_lakh.py, then preprocess_joint.py)
+.venv\Scripts\python.exe scripts\train.py --config configs\joint_transformer.yaml
 ```
 
 ### 6. Evaluate the Model
@@ -171,10 +192,10 @@ For complete setup instructions, refer to [`docs/SETUP.md`](docs/SETUP.md).
 | M4 | FastAPI Backend | ✅ Completed |
 | M5 | React Music Studio | ✅ Completed |
 | M6 | Transformer Architecture | ✅ Completed |
-| M7 | Additional Datasets & Conditional Generation | 🔄 Next |
-| M8 | Multitrack Generation, CI & Documentation | 📌 Planned |
+| M7 | Additional Datasets & Conditional Generation | ✅ Completed |
+| M8 | Multitrack Generation, CI & Documentation | ✅ Completed |
 
-**Next Research Direction:** The Transformer brought musical repetition in line with real playing, but it overfits after 7 epochs and its rhythm is less faithful than the LSTM's. The next steps are regularisation and data, such as transposition augmentation and additional datasets, rather than a larger model.
+**Next Research Direction:** Listening tests; stopping long trills at generation time; reducing drum overuse and pattern repetition in multi-instrument music; and a longer context, since 1,024 tokens hold only about 10 seconds of multi-instrument music.
 
 ## 🔬 Research & Engineering Focus
 
@@ -197,9 +218,12 @@ NEUROSONIC AI explores several important areas of modern AI engineering:
 
 ## ⚖️ Dataset & Licensing
 
-**Source Dataset:** [MAESTRO v3.0.0](https://magenta.tensorflow.org/datasets/maestro)
+**Source Datasets:**
 
-The MAESTRO dataset is distributed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)** license.
+- [MAESTRO v3.0.0](https://magenta.tensorflow.org/datasets/maestro) (Hawthorne et al., 2019), distributed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)** license.
+- [Lakh MIDI Dataset v0.1](https://colinraffel.com/projects/lmd/), Clean MIDI subset (Colin Raffel, *Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching*, PhD thesis, 2016), distributed under the **Creative Commons Attribution 4.0 International (CC BY 4.0)** license. The songs in it are copyrighted works, so models trained on it are for research use.
+
+Both are cited in [`CITATION.cff`](CITATION.cff).
 
 Dataset files are not included in this repository. Trained model checkpoints are also not published.
 

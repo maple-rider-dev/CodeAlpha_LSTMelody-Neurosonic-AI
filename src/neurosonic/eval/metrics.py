@@ -266,6 +266,10 @@ class NgramIndex:
         parts = [self._hashes] + [self._grams(x) for x in note_sets]
         self._hashes = np.unique(np.concatenate(parts))
 
+    def add_grams(self, gram_arrays) -> None:
+        """Add precomputed melody_ngrams arrays (same n)."""
+        self._hashes = np.unique(np.concatenate([self._hashes, *[np.asarray(g, np.int64) for g in gram_arrays]]))
+
     def __len__(self) -> int:
         return len(self._hashes)
 

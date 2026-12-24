@@ -323,6 +323,67 @@ continuations in the last column):
   the app's surface), folds the rest into "Other", draws drums as outlines and has a track legend.
   The preview synth plays drums as short noise hits instead of pitched tones.
 
+### M8 — joint conditioned multi-instrument Transformer
+
+#### Run `joint_transformer_20261224_210738`
+Config `configs/joint_transformer.yaml`: the M6 architecture (d512, 8 layers, 25.6M parameters
+with the 678-token vocabulary), 1,024-token context, transposition ±5, MAESTRO weight 2.0.
+VRAM sweep (bf16, seq 1024): batch 16 = 3.3 GB / 112k tok/s, 32 = 6.2 GB / 113k tok/s,
+64 = 12.0 GB / 114k tok/s; seq 2048 batch 32 = 12.0 GB / 96k tok/s. Batch 32 × 2.
+- 30 epochs (the full schedule, no early stop), about 6.6 min each, 3.3 h in total;
+  112k tokens/s, 6.3 GB peak, GPU 99%.
+- Best validation loss **0.987** at epoch 27 (train 0.869 at epoch 29, gap 0.12).
+- These losses are not comparable with the MAESTRO-only models: this tokenizer adds a Program
+  token before every note, which is easy to predict and lowers the average.
+
+#### Evaluation, per source (32 validation prompts each, same sampling settings and seed)
+Reports: `runs/joint_transformer_20261224_210738/eval/eval_validation_20261225_010624.json`
+(MAESTRO) and `eval_validation_20261225_014902.json` (Lakh).
+
+| Measure | MAESTRO model | MAESTRO real | Lakh model | Lakh real |
+|---|---:|---:|---:|---:|
+| Validation loss (source only) | 1.557 | — | 0.887 | — |
+| Next-token accuracy | 50.8% | — | 73.0% | — |
+| Valid continuations | 93.8% | 96.9% | 87.5% | 87.5% |
+| Notes per second | 11.7 | 9.3 | 12.2 | 10.6 |
+| Median note duration | 0.25 s | 0.36 s | 0.46 s | 0.42 s |
+| 4-gram repetition | 0.090 | 0.087 | 0.202 | 0.136 |
+| Duration / inter-onset overlap | 0.81 / 0.90 | 1 | 0.88 / 0.90 | 1 |
+| Best single-file match, max | 8.6% | 4.6% | 8.0% | 12.9% |
+| Longest copied run | 25 notes | 24 | 29 notes | 16 |
+| Longest trill | 12 | 18 | 24 | 7 |
+
+Conditioning adherence: generated from each file's control prefix alone, 1,024 new tokens,
+compared with the real opening of the same piece (the same length):
+
+| | Precision | Recall | Exact match | Drums present |
+|---|---:|---:|---:|---:|
+| Lakh, model | 98.6% | 69.3% | 18.8% | 96.9% |
+| Lakh, real opening | 100% | 73.7% | 18.8% | 78.1% |
+| MAESTRO, model | 100% | 100% | 100% | 0% |
+
+- **The model follows the instrument request.** It almost never plays an instrument that was
+  not asked for (precision 98.6%). Recall is 69%, close to the real openings' 74%: in about
+  10 seconds of music not every instrument of the song has entered yet. MAESTRO prompts always
+  give solo piano and no drums, as asked.
+- **It overuses drums** (97% of Lakh samples against 78% of real openings) and repeats short
+  patterns more than real Lakh music (4-gram repetition 0.20 against 0.14).
+- **No reproduction of training pieces:** no sample shares more than 9% of its informative
+  melody n-grams with any single training file.
+- **No long trills** with the conditioned model (max 12 on MAESTRO, 24 on Lakh).
+- MAESTRO continuations are denser, with shorter notes than real playing (0.25 s against 0.36 s
+  median), as with the M6 Transformer.
+- A live API check: the request `style=lakh`, `instruments=[piano, bass, drums]` produced exactly
+  a piano track (program 0), an electric bass (program 33) and drums; it rendered to WAV.
+- Generation of Lakh prompts was 675 tokens/s: prompts with different prefix lengths are
+  generated as separate batches.
+
+#### Fixes found while evaluating
+- Batched generation needs equal-length prompts; conditioned prompts are grouped by length.
+- The training n-gram index (16,124 files) took about 35 minutes single-threaded. It is now
+  built in parallel and stored next to the cache (`eval_ngrams_n12.npz`); the Lakh evaluation
+  then took 3.3 minutes in total.
+
 ### Tests
 89 Python tests pass with the GPU visible (87 passed, 2 GPU-only skipped on CPU), including real
 FluidSynth rendering, API end-to-end (also with a conditioned tokenizer), the Transformer
@@ -331,8 +392,12 @@ conditioning prefixes and transposition. 9 frontend tests pass (`npm test`). CI 
 Python tests on Ubuntu and Windows, and the frontend checks.
 
 ## Next
-1. Listen to the saved sample pairs (`runs/*/eval/samples_validation_best/`, WAVs in `outputs/`).
-2. Stop long trills at generation time (e.g. a repetition limit on two-pitch alternation), then
-   re-measure with the trill metric.
-3. Visual review of the UI in a browser.
-4. Profile generation speed.
+1. Listen to the saved sample pairs (`runs/*/eval/samples_validation_best/`); for the joint
+   model, compare conditioned generations in the Studio.
+2. Stop long trills at generation time in the MAESTRO-only models (e.g. a limit on two-pitch
+   alternation), then re-measure with the trill metric.
+3. Reduce drum overuse and short-pattern repetition in Lakh-style generation (sampling
+   settings first, then data weights).
+4. Longer context for multi-track music (1,024 tokens is about 10 s); the sweep shows seq 2048
+   fits at batch 32.
+5. Visual review of the UI in a browser.

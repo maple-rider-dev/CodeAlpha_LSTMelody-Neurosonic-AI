@@ -10,9 +10,9 @@ datasets (MIDI, read-only)
    │  scripts/inventory_*.py      validation, duplicates, leakage-safe splits → manifests/
    ▼
 manifests/<dataset>/splits.json
-   │  scripts/preprocess_*.py     tokenizer → versioned token cache
+   │  scripts/preprocess_*.py     tokenizer (+ control prefix) → versioned token cache
    ▼
-data/processed/<dataset>/<cache_id>/   tokens.bin + index.json per split, tokenizer.json
+data/processed/<dataset>/<cache_id>/   <split>.tokens.npy + <split>.index.json, tokenizer, cache.json
    │  scripts/train.py            Trainer: AMP, accumulation, resume, early stopping
    ▼
 runs/<name>_<timestamp>/          config, metrics.jsonl, checkpoints/{best,last}.pt
@@ -26,8 +26,8 @@ frontend/ (React)                 studio, history, training charts, model manage
 
 | Module | Responsibility |
 |---|---|
-| `data/` | Dataset readers (`maestro.py`), MIDI inventory (`inventory.py`), split construction and leakage checks (`splits.py`), license records (`licenses.py`). |
-| `tokenization/` | `MusicTokenizer` protocol and registry (`base.py`), the miditok-backed REMI/TSD tokenizer (`miditok_tok.py`), and the token cache (`cache.py`). |
+| `data/` | Dataset readers (`maestro.py`, `lakh.py`), MIDI inventory (`inventory.py`), split construction and leakage checks (`splits.py`), melody near-duplicate detection (`neardup.py`), license records (`licenses.py`). |
+| `tokenization/` | `MusicTokenizer` protocol and registry (`base.py`), the miditok-backed REMI/TSD tokenizer with optional programs, tempos and control tokens (`miditok_tok.py`), the conditioning vocabulary (`conditioning.py`), and the token cache (`cache.py`). |
 | `models/` | `lstm.py` (stacked single-layer LSTMs) and `transformer.py` (decoder with RoPE and a KV cache). |
 | `training/` | Strict YAML configs (`config.py`), window datasets (`dataset.py`), the `Trainer` (`trainer.py`), GPU telemetry (`telemetry.py`). |
 | `inference/` | Autoregressive sampling (`sampling.py`) and checkpoint loading (`loader.py`). Imports nothing from the API. |
@@ -47,6 +47,19 @@ duplicates. Any new dataset is checked against the existing splits before use.
 the split scheme and a format version, so changing any of them makes a new cache instead of silently
 reusing a stale one. Tokens are a flat `uint16` array per split plus an index of offsets, memory-mapped
 by the data loaders.
+
+**Conditioning is a token prefix.** A conditioned sequence is `[BOS, style, (composer), instrument
+families..., cond:end, music..., EOS]`. Control tokens sit after the base vocabulary, so a
+tokenizer without them is unchanged, and their names are validated so a typo cannot train silently.
+The cache records each file's prefix length; training and validation windows always start with the
+prefix and ignore its targets. At generation time controls are forbidden after the prefix, and the
+API builds and validates the prefix (`conditioning.build_controls`) before queueing a job.
+
+**Multiple datasets share one cache, not one split.** Each dataset keeps its own leakage-safe split;
+the joint cache prefixes file ids with the source (`maestro:`, `lakh:`), training draws files by
+length × per-source weight, and evaluation reports loss and samples per source. Lakh songs are
+grouped (title variants, the same title across artists, identical content) before hashing to a
+split, and files sharing too many informative melody n-grams across splits are removed.
 
 **Models share one interface.** `forward(x)` returns logits for training. For generation, a model
 either returns `(logits, state)` (the LSTM) or offers `new_cache(window)` (the Transformer). The
@@ -83,4 +96,6 @@ runs generation and rendering on a single worker thread, so requests never compe
 size, token counts and sample counts are bounded, and every ID in a path is validated against a
 pattern before it touches the file system. The frontend calls the API through the Vite proxy
 (`/api` → `127.0.0.1:8000`); it plays rendered WAVs, or previews MIDI with a Web Audio synth when
-FluidSynth is absent.
+FluidSynth is absent. The Studio shows conditioning controls only when the loaded model's tokenizer has
+them (`controls` in the model info). Multi-track pieces are drawn per track (three colour-blind-safe
+hues, then "Other", drums as outlines).

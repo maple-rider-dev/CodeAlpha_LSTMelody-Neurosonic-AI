@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import statistics
 import sys
 import time
@@ -103,7 +104,7 @@ def adherence(lm, picks, cfg: SamplingConfig, device) -> dict:
     those requested, overall and by style. Baseline: the real opening of the same piece."""
     tok = lm.tokenizer
     prefixes = [p["prompt"][: p["prefix_len"]] for p in picks]
-    gens = generate(lm.model, prefixes, cfg, device)
+    gens = generate_grouped(lm.model, prefixes, cfg, device)
 
     def fams(ids) -> set:
         return set(cond.instrument_controls(tok.decode_score(ids)))
@@ -151,21 +152,55 @@ def mean_features(note_sets) -> dict:
     return {k: round(statistics.fmean(f[k] for f in feats), 4) for k in keys} if feats else {}
 
 
-def build_train_index(cache_dir: Path, tok, n: int) -> tuple[metrics.NgramIndex, NgramSets]:
+def _train_grams(job: tuple[str, int, int, int]) -> list[tuple[str, np.ndarray]]:
+    """Worker: melody n-grams of train files [lo, hi), decoded with the cache's own tokenizer."""
+    from neurosonic.tokenization.base import load_tokenizer
+
+    cache_dir, lo, hi, n = job
+    tok = load_tokenizer(Path(cache_dir))
+    split = TokenSplit.load(Path(cache_dir), "train")
+    return [(split.index[i]["id"],
+             metrics.melody_ngrams(notes_from_score(tok.decode_score(split.sequence(i).tolist())), n))
+            for i in range(lo, hi)]
+
+
+def build_train_index(cache_dir: Path, n: int, workers: int) -> tuple[metrics.NgramIndex, NgramSets]:
     """Interval n-gram index over all TRAIN pieces, from the same tokens the model saw, plus the
-    per-file n-gram sets for single-file matching."""
-    split = TokenSplit.load(cache_dir, "train")
+    per-file n-gram sets for single-file matching. Built in parallel and stored next to the cache
+    (eval_ngrams_n<n>.npz), so later evaluations of models on the same cache reuse it."""
+    path = cache_dir / f"eval_ngrams_n{n}.npz"
+    if path.is_file():
+        z = np.load(path, allow_pickle=False)
+        ids, off, grams = z["ids"].tolist(), z["offsets"], z["grams"]
+        rows = [(ids[k], grams[off[k]: off[k + 1]]) for k in range(len(ids))]
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        total = len(TokenSplit.load(cache_dir, "train"))
+        jobs = [(str(cache_dir), lo, min(lo + 100, total), n) for lo in range(0, total, 100)]
+        with ProcessPoolExecutor(workers) as ex:
+            rows = [r for part in ex.map(_train_grams, jobs) for r in part]
+        off = np.cumsum([0] + [len(g) for _, g in rows])
+        np.savez(path, ids=np.array([i for i, _ in rows]), offsets=off,
+                 grams=np.concatenate([g for _, g in rows]) if rows else np.zeros(0, np.int64))
     idx, sets = metrics.NgramIndex(n=n), NgramSets()
-    batch = []
-    for i in range(len(split)):
-        notes = notes_from_score(tok.decode_score(split.sequence(i).tolist()))
-        sets.add(split.index[i]["id"], metrics.melody_ngrams(notes, n))
-        batch.append(notes)
-        if len(batch) == 64:
-            idx.add(batch)
-            batch = []
-    idx.add(batch)
+    idx.add_grams([g for _, g in rows])
+    for fid, g in rows:
+        sets.add(fid, g)
     return idx, sets
+
+
+def generate_grouped(model, prompts: list[list[int]], cfg: SamplingConfig, device) -> list[list[int]]:
+    """The batched sampler needs equal-length prompts; conditioned prompts differ in prefix length,
+    so generate one batch per length (a single batch, as before, when all lengths match)."""
+    groups: dict[int, list[int]] = {}
+    for k, p in enumerate(prompts):
+        groups.setdefault(len(p), []).append(k)
+    out: list[list[int]] = [[] for _ in prompts]
+    for _, ks in sorted(groups.items()):
+        for k, c in zip(ks, generate(model, [prompts[k] for k in ks], cfg, device), strict=True):
+            out[k] = c
+    return out
 
 
 MAX_DF = 20   # n-grams in more than this many training files (trills, scales) do not identify a piece
@@ -236,6 +271,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--ngram", type=int, default=12)
     ap.add_argument("--save-samples", type=int, default=6)
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--source", default=None, help="only files whose id starts with '<source>:'")
     args = ap.parse_args()
     if args.split == "test":
@@ -258,7 +294,7 @@ def main() -> int:
                 raise SystemExit(f"no {args.split} files long enough (source={args.source})")
             ref_notes = [continuation_notes(tok, p["prompt"], p["reference"]) for p in picks]
             print(f"building train {args.ngram}-gram index …", flush=True)
-            index, sets = build_train_index(cache_dir, tok, args.ngram)
+            index, sets = build_train_index(cache_dir, args.ngram, args.workers)
             stop = sets.stopgrams(MAX_DF)
             ref_match = file_matches(sets, stop, ref_notes, args.ngram)
             shared = {"cache": cache_dir, "picks": picks, "ref_notes": ref_notes, "index": index,
@@ -290,7 +326,7 @@ def main() -> int:
                              forbid_ids=[tok.pad_id, tok.bos_id, *controls],
                              context_limit=None if lm.cfg.model.type == "lstm" else lm.cfg.data.seq_len)
         tg = time.perf_counter()
-        conts = generate(lm.model, [p["prompt"] for p in picks], cfg, device)
+        conts = generate_grouped(lm.model, [p["prompt"] for p in picks], cfg, device)
         gen_s = time.perf_counter() - tg
         gen_notes = [continuation_notes(tok, p["prompt"], c) for p, c in zip(picks, conts, strict=True)]
 
