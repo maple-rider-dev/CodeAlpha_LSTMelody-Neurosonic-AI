@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from neurosonic.inference.sampling import SamplingConfig, filter_logits, generate
-from neurosonic.models.lstm import LSTMConfig, LSTMLM
+from neurosonic.models.lstm import LSTMLM, LSTMConfig
 
 
 def test_top_k_keeps_k():
@@ -54,6 +54,16 @@ def test_eos_truncates():
     cfg = SamplingConfig(max_new_tokens=200, seed=1, eos_id=7, num_samples=4)
     for s in generate(m, [1], cfg, "cpu"):
         assert 7 not in s[:-1]
+
+
+def test_batched_prompts_match_individual_runs_in_shape_and_validate():
+    m = _model()
+    out = generate(m, [[1, 2, 3], [4, 5, 6]], SamplingConfig(max_new_tokens=7, seed=2), "cpu")
+    assert len(out) == 2 and all(len(s) == 7 for s in out)
+    with pytest.raises(ValueError):
+        generate(m, [[1, 2], [3]], SamplingConfig(max_new_tokens=4), "cpu")
+    with pytest.raises(ValueError):
+        generate(m, [[1, 2], [3, 4]], SamplingConfig(max_new_tokens=4, num_samples=2), "cpu")
 
 
 def test_invalid_config_rejected():

@@ -52,12 +52,22 @@ def filter_logits(logits: torch.Tensor, top_k: int = 0, top_p: float = 1.0) -> t
 
 
 @torch.no_grad()
-def generate(model: torch.nn.Module, prompt: list[int], cfg: SamplingConfig,
+def generate(model: torch.nn.Module, prompt: list[int] | list[list[int]], cfg: SamplingConfig,
              device: str | torch.device = "cuda") -> list[list[int]]:
-    """Return `num_samples` lists of newly generated token ids (prompt excluded, EOS included)."""
+    """Return lists of newly generated token ids (prompt excluded, EOS included).
+
+    `prompt` is one prompt (sampled `num_samples` times) or a list of equal-length prompts
+    (one continuation each, generated as a single batch; `num_samples` must then be 1)."""
     cfg.validate()
-    if not prompt:
+    batched = bool(prompt) and isinstance(prompt[0], list)
+    prompts: list[list[int]] = prompt if batched else [prompt]  # type: ignore[assignment]
+    if not prompts or not prompts[0]:
         raise ValueError("prompt must contain at least one token (e.g. BOS)")
+    if batched:
+        if cfg.num_samples != 1:
+            raise ValueError("num_samples must be 1 when passing several prompts")
+        if len({len(p) for p in prompts}) != 1:
+            raise ValueError("batched prompts must all have the same length")
     device = torch.device(device)
     was_training = model.training
     model.eval()
@@ -67,8 +77,11 @@ def generate(model: torch.nn.Module, prompt: list[int], cfg: SamplingConfig,
     else:
         gen.seed()
 
-    B = cfg.num_samples
-    ctx = torch.tensor(prompt, dtype=torch.long, device=device).unsqueeze(0).repeat(B, 1)
+    if batched:
+        ctx = torch.tensor(prompts, dtype=torch.long, device=device)
+    else:
+        ctx = torch.tensor(prompts[0], dtype=torch.long, device=device).unsqueeze(0).repeat(cfg.num_samples, 1)
+    B = ctx.size(0)
     out = model(ctx if cfg.context_limit is None else ctx[:, -cfg.context_limit:])
     stateful = isinstance(out, tuple)
     logits, state = (out[0], out[1]) if stateful else (out, None)
