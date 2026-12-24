@@ -39,7 +39,8 @@ code.
   used for training.
 - **Respect dataset licenses.** Record each dataset's license in `src/neurosonic/data/licenses.py`
   from its official source. Models trained on MAESTRO inherit CC BY-NC-SA 4.0: non-commercial,
-  share-alike.
+  share-alike; this includes the joint MAESTRO + Lakh model. Lakh MIDI is CC BY 4.0 (cite the page
+  and Raffel's thesis), but its songs are copyrighted, so treat models trained on it as research-only.
 - **Loss is not quality.** A model change should report the evaluation (`scripts/evaluate.py`) against
   the real continuations, not only the validation loss.
 - **Keep inference separate from training.** `src/neurosonic/inference` and the API must not import

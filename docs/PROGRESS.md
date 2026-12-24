@@ -330,9 +330,11 @@ Config `configs/joint_transformer.yaml`: the M6 architecture (d512, 8 layers, 25
 with the 678-token vocabulary), 1,024-token context, transposition ±5, MAESTRO weight 2.0.
 VRAM sweep (bf16, seq 1024): batch 16 = 3.3 GB / 112k tok/s, 32 = 6.2 GB / 113k tok/s,
 64 = 12.0 GB / 114k tok/s; seq 2048 batch 32 = 12.0 GB / 96k tok/s. Batch 32 × 2.
-- 30 epochs (the full schedule, no early stop), about 6.6 min each, 3.3 h in total;
+- 30 epochs (the full schedule, no early stop), 389–413 s each, 3.31 h in total;
   112k tokens/s, 6.3 GB peak, GPU 99%.
-- Best validation loss **0.987** at epoch 27 (train 0.869 at epoch 29, gap 0.12).
+- Best checkpoint: validation loss **0.9873** at epoch 27 (epochs counted from 0, as in the logs).
+  Epoch 28 logged 0.9872, an improvement smaller than `min_delta` (0.001), so the checkpoint
+  was not replaced. Last epoch: train 0.869, validation 0.988.
 - These losses are not comparable with the MAESTRO-only models: this tokenizer adds a Program
   token before every note, which is easy to predict and lowers the average.
 

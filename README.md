@@ -3,15 +3,15 @@
 
 **NEUROSONIC AI** is a deep learning-powered music generation system that composes original piano and multi-instrument music with neural networks. Built with **PyTorch** on the **MAESTRO v3.0.0** and **Lakh MIDI** datasets, the project explores sequence modeling, symbolic music representation, model training, and generative AI to transform musical patterns into expressive compositions.
 
-Rather than relying on predefined musical templates, NEUROSONIC AI learns patterns from real piano performances and uses them to generate new musical continuations.
+Rather than relying on predefined musical templates, NEUROSONIC AI learns patterns from real piano performances and multi-instrument song arrangements, and uses them to generate new music, either from scratch or as a continuation of an uploaded MIDI file.
 
 ---
 
 ## ✨ Project Highlights
 
-- **Deep Learning Music Generation** — Neural networks trained to learn musical structures and generate original piano compositions.
+- **Deep Learning Music Generation** — Neural networks trained to learn musical structures and generate original piano and multi-instrument compositions.
 - **Custom LSTM Architecture** — A 3-layer, 23.8M-parameter model trained on symbolic piano sequences.
-- **Custom Transformer Architecture** — An 8-layer, 25.4M-parameter decoder with rotary position embeddings and KV-cached generation, trained on the same data for a like-for-like comparison.
+- **Custom Transformer Architecture** — An 8-layer, 25.4M-parameter decoder with rotary position embeddings and KV-cached generation, trained on the same data for a like-for-like comparison, then retrained with transposition augmentation.
 - **Conditional Multi-Instrument Generation** — A joint model trained on MAESTRO and Lakh MIDI that takes a style, a composer and the instruments to play (16 General MIDI families plus drums) as control tokens.
 - **REMI Tokenization** — Musical events represented as structured tokens: 347 for solo piano, 678 for multi-instrument music with tempo, time signature and control tokens.
 - **Rigorous Data Engineering** — Leakage-safe splits: composition-disjoint for MAESTRO; song-grouped with melody near-duplicate removal for Lakh MIDI.
@@ -22,7 +22,7 @@ Rather than relying on predefined musical templates, NEUROSONIC AI learns patter
 
 ## 🧠 Model & Training Results
 
-**Models: LSTM and Transformer | Dataset: MAESTRO v3.0.0**
+**Piano models: LSTM and Transformer | Dataset: MAESTRO v3.0.0 | Validation split**
 
 Both models are trained on the same data, split, tokenizer and token budget, and evaluated on the same 48 validation prompts, so the results compare like for like.
 
@@ -44,9 +44,11 @@ Both models are trained on the same data, split, tokenizer and token budget, and
 
 ### Transposition augmentation
 
-Shifting each training window by up to ±5 semitones lowered the Transformer's validation loss from **2.173 to 2.008** and brought its timing closer to real playing. It also showed a weakness: 2 of 48 samples fell into long trills, which the evaluation now measures.
+Shifting each training window by up to ±5 semitones lowered the Transformer's validation loss from **2.173 to 2.008** (same data, tokenizer and 48 validation prompts) and brought its timing closer to real playing. It also showed a weakness: 2 of 48 samples fell into long trills, the longest 218 notes, which the evaluation now measures.
 
 ### Conditional multi-instrument model (MAESTRO + Lakh MIDI)
+
+Validation results, 32 prompts per dataset. Its validation loss (best checkpoint 0.9873 at epoch 27 of 0–29) **cannot be compared with the piano models'**: it uses a different tokenizer, which adds an instrument token before every note.
 
 | Evaluation Metric | Result |
 |---|---:|
@@ -54,9 +56,9 @@ Shifting each training window by up to ±5 semitones lowered the Transformer's v
 | Instrument precision (plays only requested instruments) | **98.6%** (real songs: 100%) |
 | Instrument recall in the first ~10 s | 69.3% (real songs: 73.7%) |
 | Largest share of melody from any one training piece | 8.0–8.6% (real music: 4.6–12.9%) |
-| Training Time | ~3.3 h (30 epochs) |
+| Training Time | 3.31 h (30 epochs) |
 
-Ask for piano, bass and drums in Lakh style and you get exactly those three tracks. Known weaknesses: it adds drums more often than real songs do, and repeats short patterns more than real pop music.
+In a live test, asking for piano, bass and drums in Lakh style produced exactly those three tracks. Known weaknesses: it adds drums more often than real songs do (96.9% of samples against 78.1% of real openings), repeats short patterns more than real pop music, and its piano continuations have shorter, denser notes than real playing.
 
 For detailed experimental results, methodology, and limitations, see [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
@@ -85,8 +87,8 @@ NEUROSONIC AI follows an end-to-end generative AI pipeline:
 The project includes a dedicated web-based interface for interacting with the music generation system.
 
 - **Dashboard:** Overview of models, generation activity, and training metrics.
-- **Generation Studio:** Generate compositions with configurable sampling parameters.
-- **Piano Roll:** Visualize generated MIDI sequences.
+- **Generation Studio:** Generate compositions with configurable sampling parameters; for conditioned models, choose the style, composer and instruments.
+- **Piano Roll:** Visualize generated MIDI sequences, coloured by track, with drums shown separately.
 - **Audio Player:** Listen to generated compositions and inspect waveforms.
 - **Generation History:** Access previously generated compositions.
 - **Model Management:** Monitor and manage available models.
@@ -100,6 +102,7 @@ The project includes a dedicated web-based interface for interacting with the mu
 - Node.js and npm
 - NVIDIA CUDA-compatible PyTorch environment
 - MAESTRO v3.0.0 dataset
+- Optional, for the multi-instrument model: the Lakh MIDI v0.1 Clean MIDI subset (`clean_midi.tar.gz`)
 
 ### 1. Clone the Repository
 
@@ -140,16 +143,25 @@ Preprocess and tokenize the dataset:
 .venv\Scripts\python.exe scripts\preprocess_maestro.py
 ```
 
+Optional, for the multi-instrument model: download `clean_midi.tar.gz` from the [Lakh MIDI page](https://colinraffel.com/projects/lmd/), then extract it, build the leakage-safe splits and tokenize both datasets together:
+
+```powershell
+.venv\Scripts\python.exe -I scripts\extract_lakh.py <path\to\clean_midi.tar.gz> datasets\lakh-midi-v0.1
+.venv\Scripts\python.exe scripts\inventory_lakh.py
+.venv\Scripts\python.exe scripts\preprocess_joint.py
+```
+
 ### 5. Train a Model
 
 ```powershell
 # LSTM baseline
 .venv\Scripts\python.exe scripts\train.py --config configs\lstm_baseline.yaml
 
-# Transformer
+# Transformer, and the same with transposition augmentation
 .venv\Scripts\python.exe scripts\train.py --config configs\transformer_baseline.yaml
+.venv\Scripts\python.exe scripts\train.py --config configs\transformer_transpose5.yaml
 
-# Conditional multi-instrument model (needs Lakh MIDI: inventory_lakh.py, then preprocess_joint.py)
+# Conditional multi-instrument model (needs the Lakh steps above)
 .venv\Scripts\python.exe scripts\train.py --config configs\joint_transformer.yaml
 ```
 
@@ -157,6 +169,9 @@ Preprocess and tokenize the dataset:
 
 ```powershell
 .venv\Scripts\python.exe scripts\evaluate.py --run runs\<run-id>
+
+# joint model: one dataset at a time
+.venv\Scripts\python.exe scripts\evaluate.py --run runs\<run-id> --source lakh --num-prompts 32
 ```
 
 ### 7. Launch the Application
