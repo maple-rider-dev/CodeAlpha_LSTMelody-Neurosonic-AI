@@ -1,5 +1,7 @@
 # NEUROSONIC AI
 
+NEUROSONIC AI is a deep learning-powered music generation project that creates original piano compositions using neural networks. Built with PyTorch and the MAESTRO v3.0.0 dataset, it explores sequence modeling, music representation learning, and custom AI model training to generate expressive compositions.
+
 An open-source research platform for **symbolic (MIDI) music generation**, built to train and run locally on a single consumer GPU (developed on an RTX 5060 Ti 16 GB, native Windows 11).
 
 > **Status: milestone M0 (scaffold + GPU smoke test).** There are no trained models yet. This README only describes what exists and is tested.
