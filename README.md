@@ -210,7 +210,7 @@ For complete setup instructions, refer to [`docs/SETUP.md`](docs/SETUP.md).
 | M7 | Additional Datasets & Conditional Generation | ✅ Completed |
 | M8 | Multitrack Generation, CI & Documentation | ✅ Completed |
 
-**Next Research Direction:** Listening tests; stopping long trills at generation time; reducing drum overuse and pattern repetition in multi-instrument music; and a longer context, since 1,024 tokens hold only about 10 seconds of multi-instrument music.
+**Next Research Direction:** Listening tests; stopping the piano Transformer from getting stuck in repeated figures (an optional generation-time trill limit caps the longest trill from 218 to 64 notes but does not prevent this); reducing drum overuse and pattern repetition in multi-instrument music; and a longer context, since 1,024 tokens hold only about 10 seconds of multi-instrument music.
 
 ## 🔬 Research & Engineering Focus
 

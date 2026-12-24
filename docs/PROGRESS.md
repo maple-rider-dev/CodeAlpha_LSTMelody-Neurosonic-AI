@@ -386,8 +386,40 @@ compared with the real opening of the same piece (the same length):
   built in parallel and stored next to the cache (`eval_ngrams_n12.npz`); the Lakh evaluation
   then took 3.3 minutes in total.
 
+### Trill limit at generation time (optional, off by default)
+`SamplingConfig.max_alternation` with `pitch_of` (from `MiditokTokenizer.pitch_table()`, drums
+excluded): once the pitch tokens of a sequence alternate between two pitches for that many tokens,
+the one pitch that would extend the run is forbidden; everything else stays allowed. Tested: a
+model that always continues a trill is capped, shorter trills and drum patterns are unchanged,
+rows of a batch are independent, multi-instrument generation still decodes.
+
+Choosing the limit from real music (longest two-pitch run in the pitch-token stream per piece):
+MAESTRO train max 82, 99th percentile 50.9, 54 of 958 pieces above 32; MAESTRO validation max 51.
+A limit of 32 would cut real trills, so **64** was used: above every validation piece and the
+99th percentile of training pieces.
+
+Re-measured on the transposed Transformer, same 48 validation prompts and seed (report
+`runs/transformer_transpose5_20261224_200105/eval/eval_validation_20261225_021338.json`):
+
+| Measure | Without limit | Limit 64 | Real |
+|---|---:|---:|---:|
+| Longest trill (melody notes) | 218 | **64** | 25 |
+| Samples with a trill > 32 notes | 2 | 2 | 0 |
+| Valid continuations | 93.75% | 93.75% | 95.83% |
+| Overlap: pitch / pitch class | 0.891 / 0.929 | 0.891 / 0.930 | 1 |
+| Overlap: duration / inter-onset | 0.878 / 0.967 | 0.881 / 0.963 | 1 |
+| Best single-file match, max | 8.4% | 10.1% | 3.3% |
+| Longest copied run | 219 | 140 | 32 |
+
+- The limit caps the longest trill (218 → 64) without making validity or overlap worse, so it
+  was kept, as an option (`--max-alternation 64` in `evaluate.py`); default generation is unchanged.
+- It does not cure the degeneration: the capped sample moves on to another repetitive figure (its
+  longest run of common melody n-grams is still 140 notes), and the 59-note trill is below the
+  limit. Getting stuck in short repeated figures remains an open limitation of the MAESTRO-only
+  Transformer.
+
 ### Tests
-89 Python tests pass with the GPU visible (87 passed, 2 GPU-only skipped on CPU), including real
+95 Python tests pass with the GPU visible (93 passed, 2 GPU-only skipped on CPU), including real
 FluidSynth rendering, API end-to-end (also with a conditioned tokenizer), the Transformer
 (causality, KV cache, training, exact resume), Lakh grouping and near-duplicates, and
 conditioning prefixes and transposition. 9 frontend tests pass (`npm test`). CI runs the
@@ -396,8 +428,9 @@ Python tests on Ubuntu and Windows, and the frontend checks.
 ## Next
 1. Listen to the saved sample pairs (`runs/*/eval/samples_validation_best/`); for the joint
    model, compare conditioned generations in the Studio.
-2. Stop long trills at generation time in the MAESTRO-only models (e.g. a limit on two-pitch
-   alternation), then re-measure with the trill metric.
+2. The MAESTRO-only Transformer still gets stuck in short repeated figures; the optional trill
+   limit caps trills but does not prevent this (see above). Try repetition-aware sampling or
+   more data.
 3. Reduce drum overuse and short-pattern repetition in Lakh-style generation (sampling
    settings first, then data weights).
 4. Longer context for multi-track music (1,024 tokens is about 10 s); the sweep shows seq 2048

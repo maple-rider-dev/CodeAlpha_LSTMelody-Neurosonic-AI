@@ -71,3 +71,80 @@ def test_invalid_config_rejected():
         generate(_model(), [1], SamplingConfig(temperature=0), "cpu")
     with pytest.raises(ValueError):
         generate(_model(), [], SamplingConfig(), "cpu")
+
+
+# --- trill limit -------------------------------------------------------------------------------
+V_TRILL = 20
+PITCH_OF = [-1, -1, -1] + list(range(60, 70)) + [-1] * 7   # ids 3..12 are pitches 60..69; 13+ e.g. drums
+
+
+class _Trill(torch.nn.Module):
+    """Always strongly predicts the token two steps back, i.e. continues any A B A B pattern."""
+
+    def forward(self, x):
+        logits = torch.zeros(x.size(0), x.size(1), V_TRILL)
+        logits[torch.arange(x.size(0)), -1, x[:, -2]] = 20.0
+        return logits
+
+
+def _longest_alternation(ids):
+    p = [PITCH_OF[i] for i in ids if PITCH_OF[i] >= 0]
+    best = run = 1 if p else 0
+    for k in range(1, len(p)):
+        if k >= 2 and p[k] == p[k - 2] and p[k] != p[k - 1]:
+            run += 1
+        else:
+            run = 2 if p[k] != p[k - 1] else 1
+        best = max(best, run)
+    return best
+
+
+def test_trill_limit_caps_alternation():
+    prompt = [3, 4]
+    free = generate(_Trill(), prompt, SamplingConfig(max_new_tokens=60, seed=0, context_limit=8), "cpu")[0]
+    assert _longest_alternation(prompt + free) == 62           # unguarded: one long trill
+    cfg = SamplingConfig(max_new_tokens=60, seed=0, context_limit=8, max_alternation=8, pitch_of=PITCH_OF)
+    capped = generate(_Trill(), prompt, cfg, "cpu")[0]
+    assert _longest_alternation(prompt + capped) <= 8
+    assert len(capped) == 60
+
+
+def test_trill_limit_leaves_short_trills_and_drums_alone():
+    base = SamplingConfig(max_new_tokens=20, seed=1, context_limit=8)
+    guarded = SamplingConfig(max_new_tokens=20, seed=1, context_limit=8, max_alternation=40, pitch_of=PITCH_OF)
+    assert generate(_Trill(), [3, 4], base, "cpu") == generate(_Trill(), [3, 4], guarded, "cpu")   # 22 < 40
+    tight = SamplingConfig(max_new_tokens=40, seed=1, context_limit=8, max_alternation=4, pitch_of=PITCH_OF)
+    drums = [14, 15]                                       # not pitches: never counted, never blocked
+    assert generate(_Trill(), drums, SamplingConfig(max_new_tokens=40, seed=1, context_limit=8), "cpu") == \
+        generate(_Trill(), drums, tight, "cpu")
+
+
+def test_trill_limit_batched_rows_are_independent():
+    cfg = SamplingConfig(max_new_tokens=30, seed=2, context_limit=8, max_alternation=6, pitch_of=PITCH_OF)
+    a, b = generate(_Trill(), [[3, 4], [14, 15]], cfg, "cpu")
+    assert _longest_alternation([3, 4, *a]) <= 6
+    assert b == [14, 15] * 15                               # the drum row keeps alternating
+
+
+def test_trill_limit_validation():
+    with pytest.raises(ValueError):
+        generate(_Trill(), [3, 4], SamplingConfig(max_alternation=8), "cpu")          # no pitch_of
+    with pytest.raises(ValueError):
+        generate(_Trill(), [3, 4], SamplingConfig(max_alternation=2, pitch_of=PITCH_OF), "cpu")
+
+
+def test_trill_limit_with_multitrack_tokenizer():
+    pytest.importorskip("miditok")
+    from neurosonic.tokenization.miditok_tok import COND_END, MiditokTokenizer, TokenizerSpec
+
+    tok = MiditokTokenizer(TokenizerSpec(merge_tracks=False, use_programs=True, use_tempos=True,
+                                         control_tokens=["style:lakh", "inst:piano", "inst:drums", COND_END]))
+    of, _ = tok.pitch_table()
+    torch.manual_seed(0)
+    m = LSTMLM(LSTMConfig(vocab_size=tok.vocab_size, emb_dim=8, hidden_dim=16, num_layers=1, dropout=0.0))
+    prefix = tok.prefix_ids(["style:lakh", "inst:piano", "inst:drums"])
+    cfg = SamplingConfig(max_new_tokens=64, seed=3, max_alternation=8, pitch_of=of,
+                         forbid_ids=[tok.pad_id, tok.bos_id, *tok.control_ids.values()])
+    out = generate(m, prefix, cfg, "cpu")[0]
+    assert len(out) == 64 and all(i < tok.base_vocab_size or i == tok.eos_id for i in out)
+    tok.decode_score(prefix + out)                         # still decodes

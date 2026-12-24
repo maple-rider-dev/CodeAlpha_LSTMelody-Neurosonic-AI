@@ -271,6 +271,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--ngram", type=int, default=12)
     ap.add_argument("--save-samples", type=int, default=6)
+    ap.add_argument("--max-alternation", type=int, default=0,
+                    help="trill limit in pitch tokens (0 = off); see inference.sampling")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--source", default=None, help="only files whose id starts with '<source>:'")
     args = ap.parse_args()
@@ -324,6 +326,8 @@ def main() -> int:
         cfg = SamplingConfig(max_new_tokens=args.new_tokens, temperature=args.temperature,
                              top_p=args.top_p, seed=args.seed, eos_id=tok.eos_id,
                              forbid_ids=[tok.pad_id, tok.bos_id, *controls],
+                             max_alternation=args.max_alternation,
+                             pitch_of=tok.pitch_table()[0] if args.max_alternation else None,
                              context_limit=None if lm.cfg.model.type == "lstm" else lm.cfg.data.seq_len)
         tg = time.perf_counter()
         conts = generate_grouped(lm.model, [p["prompt"] for p in picks], cfg, device)
