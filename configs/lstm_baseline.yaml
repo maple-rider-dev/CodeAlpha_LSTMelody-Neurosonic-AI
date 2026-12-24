@@ -1,0 +1,42 @@
+# Stage 1 baseline: LSTM language model on MAESTRO (strict split).
+# cache_dir, batch_size and precision are placeholders until tokenization, the GPU smoke test
+# and the VRAM sweep have produced measured values. Do not treat them as tuned.
+name: lstm_baseline
+runs_dir: runs
+data:
+  cache_dir: data/processed/maestro-v3.0.0/b21c97c6d674a04e   # strict split, REMI-16, vocab 347
+  seq_len: 512
+  train_samples_per_epoch: 40960   # 320 steps x 128 x 512 tokens ~= 21M tokens ~= one pass over train
+  val_max_windows: 2000
+  num_workers: 4
+  pin_memory: true
+model:
+  type: lstm
+  params:
+    emb_dim: 512
+    hidden_dim: 1024
+    num_layers: 3
+    dropout: 0.2
+    tie_weights: true
+train:
+  batch_size: 128                 # from vram_sweep 2026-12-24: bf16 seq512 b128 = 4.3 GB, 234k tok/s
+  grad_accum_steps: 1
+  epochs: 30
+  lr: 0.001
+  min_lr_ratio: 0.05
+  warmup_steps: 300
+  weight_decay: 0.01
+  betas: [0.9, 0.98]
+  grad_clip: 1.0
+  # bf16 chosen 2026-12-24: 1-epoch check (seed 1234) val 2.8006 bf16 vs 2.7917 fp32, 2.3x faster.
+  # Single seed; re-check the gap on the full run.
+  precision: bf16
+  allow_tf32: false
+  max_vram_fraction: 0.9
+  early_stopping_patience: 5
+  min_delta: 0.001
+  log_every_steps: 50
+  checkpoint_every_steps: 1000
+  seed: 1234
+  deterministic: false
+notes: "LSTM baseline v0; hyperparameters not yet tuned."
