@@ -1,0 +1,12 @@
+{
+  "name": "MAESTRO",
+  "version": "3.0.0",
+  "license": "CC BY-NC-SA 4.0",
+  "commercial_use": false,
+  "share_alike": true,
+  "attribution": "MAESTRO dataset by Google Magenta and the International Piano-e-Competition, used under CC BY-NC-SA 4.0.",
+  "citation": "Curtis Hawthorne, Andriy Stasyuk, Adam Roberts, Ian Simon, Cheng-Zhi Anna Huang, Sander Dieleman, Erich Elsen, Jesse Engel, and Douglas Eck. Enabling Factorized Piano Music Modeling and Generation with the MAESTRO Dataset. ICLR 2019.",
+  "url": "https://magenta.tensorflow.org/datasets/maestro",
+  "verified": true,
+  "notes": "Models trained on MAESTRO and their outputs inherit non-commercial, share-alike terms."
+}

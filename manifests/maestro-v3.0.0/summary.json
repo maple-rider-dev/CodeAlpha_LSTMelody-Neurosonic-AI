@@ -1,0 +1,116 @@
+{
+  "dataset": "maestro-v3.0.0",
+  "generated": "2026-12-24T14:45:19",
+  "file_list_sha256": "01a70b715ae20581ecbf307d92d9150797eabc97c70e6a5e214536d86ad5b770",
+  "metadata_rows": 1276,
+  "unlisted_files_on_disk": [],
+  "midi": {
+    "files": 1276,
+    "status": {
+      "ok": 1276
+    },
+    "total_hours": 198.99,
+    "total_notes": 7040163,
+    "duration_s": {
+      "min": 45.16,
+      "max": 2628.053,
+      "mean": 561.412
+    },
+    "notes_per_file": {
+      "min": 129,
+      "max": 25076,
+      "mean": 5517.369
+    },
+    "pitch_min": 21,
+    "pitch_max": 108,
+    "velocity_mean": {
+      "min": 40.67,
+      "max": 81.08,
+      "mean": 63.91
+    },
+    "tempo_qpm_first": {
+      "min": 120.0,
+      "max": 120.0,
+      "mean": 120.0
+    },
+    "max_polyphony": {
+      "min": 3,
+      "max": 15,
+      "mean": 8.268
+    },
+    "time_signatures": {
+      "4/4": 1276
+    },
+    "programs": [
+      0
+    ],
+    "files_with_drums": 0,
+    "suspect_reasons": {}
+  },
+  "unusable_files": {},
+  "suspect_files": {},
+  "duplicates": {
+    "exact_groups": [],
+    "content_groups": [],
+    "content_groups_across_splits": []
+  },
+  "splits": {
+    "official": {
+      "files": {
+        "train": 962,
+        "validation": 137,
+        "test": 177
+      },
+      "hours": {
+        "train": 159.48,
+        "validation": 19.47,
+        "test": 20.04
+      },
+      "composition_leaks": 5
+    },
+    "strict": {
+      "files": {
+        "train": 958,
+        "validation": 135,
+        "test": 177
+      },
+      "hours": {
+        "train": 159.28,
+        "validation": 19.35,
+        "test": 20.04
+      },
+      "composition_leaks": 0,
+      "dropped": {
+        "2004/MIDI-Unprocessed_XP_18_R1_2004_01-02_ORIG_MID--AUDIO_18_R1_2004_02_Track02_wav.midi": "composition also in test",
+        "2004/MIDI-Unprocessed_XP_18_R1_2004_01-02_ORIG_MID--AUDIO_18_R1_2004_04_Track04_wav.midi": "composition also in test",
+        "2011/MIDI-Unprocessed_03_R3_2011_MID--AUDIO_R3-D1_02_Track02_wav.midi": "composition also in validation",
+        "2004/MIDI-Unprocessed_XP_19_R1_2004_01-02_ORIG_MID--AUDIO_19_R1_2004_01_Track01_wav.midi": "composition also in test",
+        "2011/MIDI-Unprocessed_23_R3_2011_MID--AUDIO_R3-D8_03_Track03_wav.midi": "composition also in test",
+        "2004/MIDI-Unprocessed_XP_14_R1_2004_04_ORIG_MID--AUDIO_14_R1_2004_06_Track06_wav.midi": "composition also in test"
+      }
+    },
+    "conflicting_compositions": {
+      "franz schubert franz liszt::song transcriptions aufenthalt gretchen am spinnrade standchen von shakespeare der erlkonig": [
+        "test",
+        "train"
+      ],
+      "joseph haydn::sonata in b flat major hob xvi 41": [
+        "validation",
+        "train"
+      ],
+      "joseph haydn::sonata in d major hob xvi 24": [
+        "test",
+        "validation"
+      ],
+      "robert schumann::romances op 28 nos 2 and 3": [
+        "test",
+        "validation"
+      ],
+      "wolfgang amadeus mozart::sonata in f major k280": [
+        "test",
+        "train"
+      ]
+    }
+  },
+  "elapsed_s": 1.9
+}
