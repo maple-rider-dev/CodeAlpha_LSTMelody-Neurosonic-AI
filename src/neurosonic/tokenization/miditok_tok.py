@@ -8,7 +8,15 @@ Pre-processing applied before encoding (and recorded in the tokenizer config):
 
 MAESTRO note: every file carries placeholder 120 qpm / 4/4 metadata (they are performance
 captures), so the beat grid is a fixed absolute-time grid: 1 beat = 0.5 s, 1 "bar" = 2 s.
-Tempo and time-signature tokens are therefore disabled.
+Tempo and time-signature tokens are therefore disabled in the piano-only spec.
+
+Multi-instrument spec (``use_programs=True``): tracks are kept, drums included, and every note
+carries a Program token in one token stream; tempo and time-signature tokens can be enabled for
+datasets where they are real (Lakh).
+
+Conditioning (``control_tokens``): names such as ``style:lakh`` or ``inst:guitar`` get ids after
+miditok's vocabulary. ``encode_with_prefix`` writes ``[BOS, *controls, cond:end, *music, EOS]``;
+decoding drops control ids. They are plain vocabulary entries for the model.
 """
 
 from __future__ import annotations
@@ -35,14 +43,37 @@ class TokenizerSpec:
     pitch_range: tuple[int, int] = (21, 109)
     sustain_to_duration: bool = True
     merge_tracks: bool = True
+    # multi-instrument / conditioning; the defaults reproduce the piano-only tokenizer
+    use_programs: bool = False
+    use_tempos: bool = False
+    use_time_signatures: bool = False
+    num_tempos: int = 32
+    tempo_range: tuple[int, int] = (40, 250)
+    control_tokens: list[str] = field(default_factory=list)
 
     def beat_res_tuple(self) -> dict[tuple[int, int], int]:
         return {tuple(int(x) for x in k.split("_")): v for k, v in self.beat_res.items()}
 
     def to_dict(self) -> dict:
+        """Fields at their default are left out, so caches built before they existed keep their
+        cache id (the id hashes this dict)."""
         d = asdict(self)
         d["pitch_range"] = list(self.pitch_range)
+        d["tempo_range"] = list(self.tempo_range)
+        defaults = TokenizerSpec()
+        for k in ("use_programs", "use_tempos", "use_time_signatures", "num_tempos", "tempo_range",
+                  "control_tokens"):
+            if getattr(self, k) == getattr(defaults, k):
+                d.pop(k)
         return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> TokenizerSpec:
+        d = dict(d)
+        d["pitch_range"] = tuple(d["pitch_range"])
+        if "tempo_range" in d:
+            d["tempo_range"] = tuple(d["tempo_range"])
+        return cls(**d)
 
 
 def apply_sustain(score: symusic.Score) -> symusic.Score:
@@ -93,22 +124,38 @@ def _merge(score: symusic.Score) -> symusic.Score:
     return out
 
 
+COND_END = "cond:end"
+
+
 class MiditokTokenizer:
     def __init__(self, spec: TokenizerSpec, tok: miditok.MusicTokenizer | None = None):
+        if spec.use_programs and spec.merge_tracks:
+            raise ValueError("use_programs keeps tracks: set merge_tracks=False")
+        if spec.control_tokens and COND_END not in spec.control_tokens:
+            raise ValueError(f"control_tokens must include {COND_END!r}")
+        if len(set(spec.control_tokens)) != len(spec.control_tokens):
+            raise ValueError("duplicate control tokens")
         self.spec = spec
         if tok is None:
+            extra = {}
+            if spec.use_programs:
+                extra = {"one_token_stream_for_programs": True, "programs": list(range(-1, 128))}
             cfg = miditok.TokenizerConfig(
                 pitch_range=tuple(spec.pitch_range),
                 beat_res=spec.beat_res_tuple(),
                 num_velocities=spec.num_velocities,
                 special_tokens=["PAD", "BOS", "EOS"],
-                use_tempos=False, use_time_signatures=False, use_sustain_pedals=False,
-                use_programs=False, use_chords=False, use_rests=False,
+                use_tempos=spec.use_tempos, use_time_signatures=spec.use_time_signatures,
+                num_tempos=spec.num_tempos, tempo_range=tuple(spec.tempo_range),
+                use_sustain_pedals=False, use_programs=spec.use_programs,
+                use_chords=False, use_rests=False, **extra,
             )
             cls = {"remi": miditok.REMI, "tsd": miditok.TSD}[spec.kind]
             tok = cls(cfg)
         self.tok = tok
-        self.vocab_size = len(tok)
+        self.base_vocab_size = len(tok)
+        self.control_ids = {name: self.base_vocab_size + i for i, name in enumerate(spec.control_tokens)}
+        self.vocab_size = self.base_vocab_size + len(spec.control_tokens)
         self.pad_id = tok["PAD_None"]
         self.bos_id = tok["BOS_None"]
         self.eos_id = tok["EOS_None"]
@@ -131,11 +178,36 @@ class MiditokTokenizer:
     def encode_file(self, path: str | Path) -> list[int]:
         return self.encode_score(symusic.Score(str(path)))
 
+    def prefix_ids(self, controls: list[str]) -> list[int]:
+        """[BOS, *controls, cond:end]. Unknown names raise, so a typo never trains silently."""
+        unknown = [c for c in controls if c not in self.control_ids]
+        if unknown:
+            raise KeyError(f"unknown control tokens {unknown}")
+        return [self.bos_id, *(self.control_ids[c] for c in controls), self.control_ids[COND_END]]
+
+    def encode_with_prefix(self, score: symusic.Score, controls: list[str]) -> tuple[list[int], int]:
+        """Token ids and the prefix length (BOS + controls + cond:end)."""
+        prefix = self.prefix_ids(controls)
+        return [*prefix, *self.encode_score(score, add_special=False), self.eos_id], len(prefix)
+
     def decode_score(self, ids: list[int]) -> symusic.Score:
         special = {self.pad_id, self.bos_id, self.eos_id}
-        body = [i for i in ids if i not in special and 0 <= i < self.vocab_size]
-        score = self.tok.decode([body])
-        return score
+        body = [i for i in ids if i not in special and 0 <= i < self.base_vocab_size]
+        # one token stream for all programs: a flat sequence; otherwise one sequence per track
+        return self.tok.decode(body if self.spec.use_programs else [body])
+
+    def pitch_table(self) -> tuple[list[int], dict[int, int]]:
+        """(pitch of each token id or -1, pitch -> token id) for pitched notes only.
+
+        Drum notes use separate PitchDrum tokens (miditok default), so a table-driven transposition
+        never moves drums."""
+        of_id = [-1] * self.vocab_size
+        to_id: dict[int, int] = {}
+        for name, i in self.tok.vocab.items():
+            if name.startswith("Pitch_"):
+                p = int(name.split("_", 1)[1])
+                of_id[i], to_id[p] = p, i
+        return of_id, to_id
 
     def decode_to_file(self, tokens: list[int], path: str | Path) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -144,7 +216,7 @@ class MiditokTokenizer:
     def token_errors(self, ids: list[int]) -> float:
         """Fraction of grammatically invalid tokens (miditok's own check)."""
         special = {self.pad_id, self.bos_id, self.eos_id}
-        body = [i for i in ids if i not in special]
+        body = [i for i in ids if i not in special and i < self.base_vocab_size]
         if not body:
             return 0.0
         seq = miditok.TokSequence(ids=body)
@@ -166,9 +238,7 @@ class MiditokTokenizer:
     @classmethod
     def load(cls, directory: str | Path) -> MiditokTokenizer:
         d = Path(directory)
-        spec_d = json.loads((d / META_FILE).read_text(encoding="utf-8"))
-        spec_d["pitch_range"] = tuple(spec_d["pitch_range"])
-        spec = TokenizerSpec(**spec_d)
+        spec = TokenizerSpec.from_dict(json.loads((d / META_FILE).read_text(encoding="utf-8")))
         cls_ = {"remi": miditok.REMI, "tsd": miditok.TSD}[spec.kind]
         return cls(spec, cls_(params=d / TOKENIZER_FILE))
 

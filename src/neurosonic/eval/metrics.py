@@ -221,6 +221,21 @@ def diversity(note_sets, n: int = 4) -> dict:
             f"distinct_{n}gram_ratio": round(len(set(grams)) / max(len(grams), 1), 4)}
 
 
+def melody_ngrams(notes, n: int = 12) -> np.ndarray:
+    """Hashes of the melody line's pitch-interval n-grams (transposition-invariant), in order."""
+    mel = melody_line(as_notes(notes))
+    iv = np.clip(np.diff(mel), -64, 63).astype(np.int64) + 64   # 0..127
+    if len(iv) < n:
+        return np.zeros(0, dtype=np.int64)
+    # polynomial rolling hash, wraps in int64 - collisions are negligible at this scale
+    base = np.int64(1_000_003)
+    h = np.zeros(len(iv) - n + 1, dtype=np.int64)
+    with np.errstate(over="ignore"):
+        for k in range(n):
+            h = h * base + iv[k: len(iv) - n + 1 + k]
+    return h
+
+
 class NgramIndex:
     """Index of melodic pitch-interval n-grams from training pieces, for copy detection.
 
@@ -233,17 +248,7 @@ class NgramIndex:
         self._hashes = np.zeros(0, dtype=np.int64)
 
     def _grams(self, notes) -> np.ndarray:
-        mel = melody_line(as_notes(notes))
-        iv = np.clip(np.diff(mel), -64, 63).astype(np.int64) + 64   # 0..127
-        if len(iv) < self.n:
-            return np.zeros(0, dtype=np.int64)
-        # polynomial rolling hash, wraps in int64 - collisions are negligible at this scale
-        base = np.int64(1_000_003)
-        h = np.zeros(len(iv) - self.n + 1, dtype=np.int64)
-        with np.errstate(over="ignore"):
-            for k in range(self.n):
-                h = h * base + iv[k: len(iv) - self.n + 1 + k]
-        return h
+        return melody_ngrams(notes, self.n)
 
     def add(self, note_sets) -> None:
         parts = [self._hashes] + [self._grams(x) for x in note_sets]

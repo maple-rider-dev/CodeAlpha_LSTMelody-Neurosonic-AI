@@ -29,9 +29,7 @@ _TOK: MiditokTokenizer | None = None
 
 def _init(spec_d: dict) -> None:
     global _TOK
-    spec_d = dict(spec_d)
-    spec_d["pitch_range"] = tuple(spec_d["pitch_range"])
-    _TOK = MiditokTokenizer(TokenizerSpec(**spec_d))
+    _TOK = MiditokTokenizer(TokenizerSpec.from_dict(spec_d))
 
 
 def _encode(path: str) -> list[int]:

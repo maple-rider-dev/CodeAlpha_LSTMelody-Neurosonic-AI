@@ -1,0 +1,12 @@
+{
+  "name": "Lakh MIDI",
+  "version": "0.1",
+  "license": "CC BY 4.0 (dataset); underlying MIDI copyright varies",
+  "commercial_use": null,
+  "share_alike": false,
+  "attribution": "Lakh MIDI Dataset by Colin Raffel.",
+  "citation": "Colin Raffel. Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching. PhD thesis, Columbia University, 2016.",
+  "url": "https://colinraffel.com/projects/lmd/",
+  "verified": true,
+  "notes": "Commercial use is left unclear on purpose: CC BY 4.0 covers the dataset, but the files are transcriptions of mostly copyrighted songs, and the page says per-file authorship cannot be attributed. Used here for non-commercial research only. Subset used: Clean MIDI (clean_midi.tar.gz, 234,283,029 bytes, SHA-256 de1bb64c...f8c33dc5, 17,257 files)."
+}

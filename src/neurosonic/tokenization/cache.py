@@ -6,7 +6,10 @@ Layout of one cache (all under data/processed/, gitignored)::
         cache.json            key material + per-split stats (the cache is valid only if this matches)
         tokenizer.json        tokenizer parameters needed to decode
         <split>.tokens.npy    one flat uint16/uint32 array: every file's tokens concatenated
-        <split>.index.json    [{"id": file, "offset": int, "length": int}, ...]
+        <split>.index.json    [{"id": file, "offset": int, "length": int[, "prefix": int]}, ...]
+
+``prefix`` (conditioned caches only) is the number of leading tokens that form the piece's
+conditioning prefix (BOS, control tokens, cond:end). Training windows always start with it.
 
 `cache_id` is a hash of the tokenizer config, the dataset file-list hash, the split scheme and the
 cache format version, so changing any of them creates a new cache instead of silently reusing one.
@@ -37,13 +40,19 @@ def _dtype_for(vocab_size: int):
     return np.uint16 if vocab_size <= np.iinfo(np.uint16).max + 1 else np.uint32
 
 
-def write_split(out_dir: Path, split: str, seqs: dict[str, list[int]], vocab_size: int) -> dict:
+def write_split(out_dir: Path, split: str, seqs: dict[str, list[int]], vocab_size: int,
+                prefix_lens: dict[str, int] | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     dtype = _dtype_for(vocab_size)
     index, offset = [], 0
     for fid in sorted(seqs):
         n = len(seqs[fid])
-        index.append({"id": fid, "offset": offset, "length": n})
+        entry = {"id": fid, "offset": offset, "length": n}
+        if prefix_lens is not None:
+            if not 0 < prefix_lens[fid] < n:
+                raise ValueError(f"prefix length {prefix_lens[fid]} invalid for {fid} ({n} tokens)")
+            entry["prefix"] = prefix_lens[fid]
+        index.append(entry)
         offset += n
     flat = np.empty(offset, dtype=dtype)
     for entry in index:

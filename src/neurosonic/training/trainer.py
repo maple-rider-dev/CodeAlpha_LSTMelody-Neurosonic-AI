@@ -112,8 +112,14 @@ class Trainer:
 
         meta = load_cache_meta(Path(d.cache_dir))
         self.vocab_size, self.pad_id = int(meta["vocab_size"]), int(meta["pad_id"])
+        pitch_of = pitch_to = None
+        if d.augment_transpose:
+            from ..tokenization.base import load_tokenizer  # only augmentation needs the tokenizer
+            pitch_of, pitch_to = load_tokenizer(Path(d.cache_dir)).pitch_table()
         self.train_ds = RandomWindowDataset(d.cache_dir, "train", d.seq_len,
-                                            d.train_samples_per_epoch, t.seed, self.pad_id)
+                                            d.train_samples_per_epoch, t.seed, self.pad_id,
+                                            transpose=d.augment_transpose, pitch_of=pitch_of,
+                                            pitch_to=pitch_to, source_weights=d.source_weights or None)
         self.val_ds = SequentialWindowDataset(d.cache_dir, "validation", d.seq_len, self.pad_id,
                                               d.val_max_windows)
 

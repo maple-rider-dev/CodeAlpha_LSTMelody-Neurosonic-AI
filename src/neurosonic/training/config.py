@@ -17,6 +17,8 @@ class DataConfig:
     val_max_windows: int | None = 2000
     num_workers: int = 4
     pin_memory: bool = True
+    augment_transpose: int = 0          # max semitones of random transposition (train only); 0 = off
+    source_weights: dict[str, float] = field(default_factory=dict)   # e.g. {"maestro": 4.0}
 
 
 @dataclass
