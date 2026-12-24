@@ -3,13 +3,17 @@
 # every training window and its targets are ignored, so the model always sees its conditioning.
 #
 # Data balance: by tokens the training set is 7% MAESTRO (27.0M) and 93% Lakh (347.7M). Files
-# are drawn in proportion to length x source weight, so maestro: 2.0 gives ~13% MAESTRO windows.
+# are drawn in proportion to length x source weight, so maestro: 2.0 gives ~12% MAESTRO windows
+# (11.9% measured over 2,000 windows).
 # That is about 6 passes over MAESTRO in 30 epochs, with transposition to limit the overfitting
 # seen in M6 (see the transformer_transpose5 ablation).
 #
 # Architecture = the M6 Transformer (d512, 8 layers) so results compare; only the context grows to
-# 1024 tokens, because multi-track music is denser (~110 tokens per second vs ~37 for piano).
-# Batch from vram_sweep (see docs/PROGRESS.md, M8).
+# 1024 tokens, because multi-track music is denser (Lakh: 347.7M tokens / 991 h = ~97 tokens per
+# second of music, MAESTRO piano ~37).
+# Batch from vram_sweep 2026-12-24 (bf16, seq 1024): batch 16 = 3.3 GB / 112k tok/s, 32 = 6.2 GB /
+# 113k tok/s, 64 = 12.0 GB / 114k tok/s. Throughput is flat from 32, so 32 x 2 accumulation steps
+# (same 65k tokens per optimizer step as M6). Seq 2048: batch 32 = 12.0 GB, 96k tok/s.
 name: joint_transformer
 runs_dir: runs
 data:
@@ -51,4 +55,4 @@ train:
   checkpoint_every_steps: 1000
   seed: 1234
   deterministic: false
-notes: "Joint conditioned model v0; batch to be confirmed by the VRAM sweep."
+notes: "Joint conditioned model v0."

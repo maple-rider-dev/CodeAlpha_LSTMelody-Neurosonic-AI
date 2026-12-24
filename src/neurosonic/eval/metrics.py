@@ -221,6 +221,18 @@ def diversity(note_sets, n: int = 4) -> dict:
             f"distinct_{n}gram_ratio": round(len(set(grams)) / max(len(grams), 1), 4)}
 
 
+def longest_alternation(notes) -> int:
+    """Longest stretch, in melody notes, where the melody alternates between two pitches (a trill
+    or tremolo: intervals +a, -a, +a, ...). Real music has short trills; a stuck model has long ones."""
+    mel = melody_line(as_notes(notes))
+    iv = np.diff(mel)
+    best = run = 0
+    for i in range(1, len(iv)):
+        run = run + 1 if iv[i] != 0 and iv[i] == -iv[i - 1] else 0
+        best = max(best, run)
+    return best + 2 if best else 0     # r alternation checks span r + 1 intervals = r + 2 notes
+
+
 def melody_ngrams(notes, n: int = 12) -> np.ndarray:
     """Hashes of the melody line's pitch-interval n-grams (transposition-invariant), in order."""
     mel = melody_line(as_notes(notes))

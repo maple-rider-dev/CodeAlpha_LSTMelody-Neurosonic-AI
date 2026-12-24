@@ -81,3 +81,14 @@ def test_compare_distributions_keys():
     r = m.compare_distributions([scale()], [scale(start=62)])
     assert set(r) == set(m.BINS)
     assert 0 <= r["pitch"]["overlap_area"] <= 1
+
+
+def test_longest_alternation():
+    from neurosonic.eval.metrics import longest_alternation
+
+    def mel(pitches):
+        return np.array([[i * 0.25, 0.2, p, 80] for i, p in enumerate(pitches)], dtype=float)
+
+    assert longest_alternation(mel([60, 62, 64, 65, 67, 69])) == 0           # a scale
+    assert longest_alternation(mel([60, 61] * 10)) == 20                     # 20-note trill
+    assert longest_alternation(mel([55, 57, 59] + [60, 61] * 5 + [70, 72])) == 10

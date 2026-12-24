@@ -40,6 +40,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from neurosonic.cuda import cuda_usable
+from neurosonic.data.neardup import NgramSets, best_matches
 from neurosonic.envfile import resolve
 from neurosonic.eval import metrics
 from neurosonic.inference.loader import load_model
@@ -150,18 +151,57 @@ def mean_features(note_sets) -> dict:
     return {k: round(statistics.fmean(f[k] for f in feats), 4) for k in keys} if feats else {}
 
 
-def build_train_index(cache_dir: Path, tok, n: int) -> metrics.NgramIndex:
-    """Interval n-gram index over all TRAIN pieces, from the same tokens the model saw."""
+def build_train_index(cache_dir: Path, tok, n: int) -> tuple[metrics.NgramIndex, NgramSets]:
+    """Interval n-gram index over all TRAIN pieces, from the same tokens the model saw, plus the
+    per-file n-gram sets for single-file matching."""
     split = TokenSplit.load(cache_dir, "train")
-    idx = metrics.NgramIndex(n=n)
+    idx, sets = metrics.NgramIndex(n=n), NgramSets()
     batch = []
     for i in range(len(split)):
-        batch.append(notes_from_score(tok.decode_score(split.sequence(i).tolist())))
+        notes = notes_from_score(tok.decode_score(split.sequence(i).tolist()))
+        sets.add(split.index[i]["id"], metrics.melody_ngrams(notes, n))
+        batch.append(notes)
         if len(batch) == 64:
             idx.add(batch)
             batch = []
     idx.add(batch)
-    return idx
+    return idx, sets
+
+
+MAX_DF = 20   # n-grams in more than this many training files (trills, scales) do not identify a piece
+
+
+def file_matches(sets: NgramSets, stop, note_sets, n: int) -> list[dict | None]:
+    """Per continuation: the single training file sharing the largest fraction of its informative
+    n-grams; shared_fraction 0 when it shares none; None when it has fewer than 20 informative
+    n-grams (too short or too repetitive to judge)."""
+    q = {str(k): np.unique(metrics.melody_ngrams(x, n)) for k, x in enumerate(note_sets) if len(x)}
+    refs = dict(zip(sets.ids, sets.sets, strict=True))
+    found = {m.query: m for m in best_matches(q, refs, stop)}
+    out: list[dict | None] = []
+    for k in range(len(note_sets)):
+        key = str(k)
+        if key in found:
+            out.append({"file": found[key].reference, "shared_fraction": float(found[key].shared_fraction)})
+        elif key in q and len(np.setdiff1d(q[key], stop, assume_unique=True)) >= 20:
+            out.append({"file": None, "shared_fraction": 0.0})
+        else:
+            out.append(None)
+    return out
+
+
+def degeneration(note_sets) -> dict:
+    alt = [metrics.longest_alternation(x) for x in note_sets if len(x)]
+    return {"longest_alternation_max": int(max(alt, default=0)),
+            "longest_alternation_median": float(statistics.median(alt)) if alt else 0.0,
+            "samples_alternation_over_32": int(sum(a > 32 for a in alt))}
+
+
+def match_summary(m: list[dict | None]) -> dict:
+    v = [x["shared_fraction"] for x in m if x]
+    return {"max_shared_fraction": float(max(v, default=0.0)),
+            "mean_shared_fraction": round(statistics.fmean(v), 4) if v else 0.0,
+            "samples_over_0.3": int(sum(x > 0.3 for x in v)), "judged": len(v)}
 
 
 def copy_stats(idx: metrics.NgramIndex, note_sets) -> dict:
@@ -172,6 +212,15 @@ def copy_stats(idx: metrics.NgramIndex, note_sets) -> dict:
             "copied_fraction_max": round(max(r["copied_fraction"] for r in rs), 4),
             "longest_copied_run_notes_max": max(r["longest_copied_run_notes"] for r in rs),
             "longest_copied_run_notes_median": statistics.median(r["longest_copied_run_notes"] for r in rs)}
+
+
+def _jsonable(o):
+    """numpy scalars/arrays that slip into the report."""
+    if isinstance(o, np.generic):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(f"not JSON serializable: {type(o).__name__}")
 
 
 def main() -> int:
@@ -209,19 +258,25 @@ def main() -> int:
                 raise SystemExit(f"no {args.split} files long enough (source={args.source})")
             ref_notes = [continuation_notes(tok, p["prompt"], p["reference"]) for p in picks]
             print(f"building train {args.ngram}-gram index …", flush=True)
-            index = build_train_index(cache_dir, tok, args.ngram)
-            shared = {"cache": cache_dir, "picks": picks, "ref_notes": ref_notes, "index": index}
+            index, sets = build_train_index(cache_dir, tok, args.ngram)
+            stop = sets.stopgrams(MAX_DF)
+            ref_match = file_matches(sets, stop, ref_notes, args.ngram)
+            shared = {"cache": cache_dir, "picks": picks, "ref_notes": ref_notes, "index": index,
+                      "sets": sets, "stop": stop}
             reference_block = {
                 "token_error_rate": round(statistics.fmean(tok.token_errors(p["reference"]) for p in picks), 5),
                 "validity_rate": round(statistics.fmean(metrics.validity(n)["valid"] for n in ref_notes), 4),
                 "features_mean": mean_features(ref_notes),
                 "diversity": metrics.diversity(ref_notes),
                 "copy_vs_train": copy_stats(index, ref_notes),
+                "single_file_match": match_summary(ref_match) | {"max_df": MAX_DF, "stopgrams": len(stop)},
+                "degeneration": degeneration(ref_notes),
             }
             report["reference"] = {"cache": str(cache_dir), "prompts": len(picks), "source": args.source,
                                    "files": [p["file"] for p in picks], "train_ngrams": len(index),
                                    **reference_block}
         picks, ref_notes, index = shared["picks"], shared["ref_notes"], shared["index"]
+        sets, stop = shared["sets"], shared["stop"]
 
         loss = split_loss(lm.model, cache_dir, args.split, lm.cfg.data.seq_len, tok.pad_id, device,
                           source=args.source)
@@ -253,6 +308,15 @@ def main() -> int:
             "distribution_vs_reference": metrics.compare_distributions(gen_notes, ref_notes),
             "diversity": metrics.diversity(gen_notes),
             "copy_vs_train": copy_stats(index, gen_notes),
+            "single_file_match": match_summary(gen_match := file_matches(sets, stop, gen_notes, args.ngram)),
+            "degeneration": degeneration(gen_notes),
+            "per_sample": [
+                {"file": p["file"], "valid": metrics.validity(n)["valid"],
+                 "invalid_reasons": metrics.validity(n)["reasons"],
+                 **({k: v for k, v in index.copied_fraction(n).items() if k != "ngrams"} if len(n) else {}),
+                 "longest_alternation": metrics.longest_alternation(n) if len(n) else 0,
+                 "best_train_match": gm}
+                for p, n, gm in zip(picks, gen_notes, gen_match, strict=True)],
             "conditioning_adherence": adherence(lm, picks, cfg, device) if controls else None,
             "elapsed_s": round(time.perf_counter() - t0, 1),
         }
@@ -281,6 +345,8 @@ def main() -> int:
         print(f"  overlap with real continuations: {oa}")
         print(f"  diversity {b['diversity']}  (real {report['reference']['diversity']})")
         print(f"  copy vs train {b['copy_vs_train']}  (real {report['reference']['copy_vs_train']})")
+        print(f"  single-file match {b['single_file_match']}  (real {report['reference']['single_file_match']})")
+        print(f"  degeneration {b['degeneration']}  (real {report['reference']['degeneration']})")
         if b["conditioning_adherence"]:
             a = b["conditioning_adherence"]
             print(f"  instrument adherence: model {a['model']}  (real opening {a['real_opening']})")
@@ -290,7 +356,7 @@ def main() -> int:
 
     out = Path(args.run[0]).resolve() / "eval" / f"eval_{args.split}_{time.strftime('%Y%m%d_%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(report, indent=2, default=_jsonable), encoding="utf-8")
     print(f"\nsaved {out}")
     return 0
 

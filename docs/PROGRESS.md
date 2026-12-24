@@ -216,16 +216,123 @@ What this shows and does not show:
   continuation, prompt + real continuation) are rendered to WAV in
   `outputs/transformer_baseline_samples/` (not tracked), next to `outputs/lstm_baseline_samples/`.
 
+### M7 — Lakh MIDI, multi-instrument tokenizer, conditioning
+
+#### Lakh MIDI v0.1, Clean MIDI subset
+- Licence checked on the official page (https://colinraffel.com/projects/lmd/): CC BY 4.0; cite
+  the page and Raffel's 2016 thesis (in `CITATION.cff`). The songs themselves are copyrighted, so
+  commercial use is not marked as allowed. Only the Clean subset was downloaded (223 MB, approved),
+  SHA-256 `DE1BB64C…F8C33DC5` recorded (no official checksum is published).
+- Extracted as regular files only, renamed by content hash (the archive has Windows-invalid and
+  over-long names); 17,257 MIDI files, 2,197 artists, no exact duplicates.
+- `scripts/inventory_lakh.py` builds a split that cannot leak:
+  - files grouped by song (artist + title with version suffixes such as ".1" removed, the same
+    title across artists, identical content), and each group goes to one split by hash (90/5/5);
+  - near-duplicates across splits removed by shared 12-note melody n-grams (>= 30% of a file's
+    n-grams, the 389 most common n-grams ignored): 27 files dropped, mostly remixes and alternate
+    versions of the same song;
+  - 193 files whose artist matches a MAESTRO composer dropped (e.g. "Bach"), so classical
+    arrangements cannot echo MAESTRO validation or test pieces; no Lakh melody matched a MAESTRO
+    validation/test melody (a weak check: performances against scores);
+  - 225 corrupt, 28 over 20 minutes and 1 too-short file dropped.
+- Result: train 15,166 files (991 h), validation 823 (54.7 h), test 794 (52.9 h); 8,819 song
+  groups, 0 group leaks. Manifests in `manifests/lakh-midi-v0.1/`.
+
+#### Joint tokenizer and cache
+- One miditok REMI tokenizer for both datasets: Program token per note, drums as their own
+  pitch tokens, 32 tempo bins (40–250 qpm) and time signatures; 645 tokens.
+- 33 control tokens put at the start of every piece: `style:maestro|lakh`, `composer:<name>`
+  (MAESTRO only: the 12 composers with the most training files, the rest `composer:other`),
+  `inst:<family>` for each of the 16 General MIDI families with notes, `inst:drums`, then
+  `cond:end`. Vocabulary 678.
+- The MAESTRO-only tokenizer and its cache id are unchanged (new options left out of the
+  hashed config at their defaults; checked).
+- Cache `data/processed/joint-maestro-lakh/ba40aa93341dd296`, 0 files failed:
+
+| Split | MAESTRO files | Lakh files | MAESTRO tokens | Lakh tokens |
+|---|---:|---:|---:|---:|
+| train | 958 | 15,166 | 27.0M | 347.7M |
+| validation | 135 | 823 | 3.0M | 18.3M |
+| test | 177 | 794 | 3.5M | 18.0M |
+
+#### Training support
+- The control prefix is kept at the start of every training and validation window and its
+  targets are ignored, so the model always sees its conditioning but is never trained to
+  predict it. Validation windows tile each piece exactly once (tested).
+- Pitch transposition: one shift per window, uniform in ±N semitones, limited so no note
+  leaves the pitch range; drums and controls are never moved (tested, and checked on the
+  joint cache).
+- Source weights: files are drawn by length × weight. `maestro: 2.0` gives 11.9% MAESTRO
+  windows in a 2,000-window check (13% expected from token counts).
+
+#### Transposition ablation, MAESTRO only (`transformer_transpose5_20261224_200105`)
+Config `configs/transformer_transpose5.yaml`: the M6 baseline with one change, each training
+window shifted by a uniform -5..+5 semitones (validation not shifted). About 185 s per epoch;
+early stopping after epoch 18, best at epoch 13.
+
+| Epoch | Baseline val | Transposed val | Baseline train | Transposed train |
+|---:|---:|---:|---:|---:|
+| 2 | 2.320 | 2.316 | 2.278 | 2.341 |
+| 4 | 2.193 | 2.146 | 2.008 | 2.076 |
+| 7 (baseline best) | **2.172** | 2.056 | — | 1.917 |
+| 13 (transposed best) | — | **2.008** | — | 1.758 |
+
+Evaluation with the same 48 validation prompts, sampling settings and seed as M6 (report
+`runs/transformer_transpose5_20261224_200105/eval/eval_validation_20261224_210649.json`; real
+continuations in the last column):
+
+| Measure | Transposed | Transformer (M6) | LSTM | Real |
+|---|---:|---:|---:|---:|
+| Validation loss | **2.009** | 2.173 | 2.289 | — |
+| Next-token accuracy | **38.2%** | 34.8% | 31.5% | — |
+| Valid continuations | 93.8% | 95.8% | 97.9% | 95.8% |
+| 4-gram repetition | 0.103 | 0.092 | 0.028 | 0.086 |
+| Notes per second | 8.2 | 9.1 | 7.6 | 8.1 |
+| Silence ratio | 0.27 | 0.32 | 0.25 | 0.26 |
+| Duration / inter-onset overlap | 0.88 / **0.97** | 0.80 / 0.88 | 0.91 / 0.94 | 1 |
+| Pitch-class overlap | 0.93 | 0.94 | 0.91 | 1 |
+| Best single-file match, max (mean) | 8.4% (0.8%) | 3.2% (0.4%) | 9.7% (0.3%) | 3.3% (0.2%) |
+| Longest trill, max (samples > 32 notes) | 218 (2) | 65 (1) | 40 (1) | 25 (0) |
+
+- **Transposition clearly helps prediction:** best validation loss 2.008 against 2.172, and it
+  keeps improving for 6 more epochs before overfitting. Timing is also closer to real playing
+  (inter-onset overlap 0.97, the best of the three models).
+- **A new copy check.** The interval n-gram copy rate counts any pattern seen anywhere in training,
+  so long trills look like copying. One transposed sample scored 86% "copied" with a 219-note run:
+  it is a semitone trill on 6 pitches, and no single training file shares more than 3 of its
+  36 distinct n-grams. `evaluate.py` now also reports the best **single-file match**,
+  ignoring n-grams found in more than 20 training files. No model has a sample above 10%,
+  so none reproduces a training piece.
+- **Degeneration:** 2 of 48 transposed samples contain long trills (218 and 59 notes) against a
+  real maximum of 25. This is a sampling problem to fix at generation time; it is not solved yet.
+- Per-sample records (validity reasons, copy runs, longest trill, best training match) are now
+  saved in every evaluation report.
+- Conclusion: transposition stays on for the joint model.
+
+#### Evaluation, API and UI
+- `evaluate.py` keeps each file's prefix in its prompt, reports loss per source, takes
+  `--source`, and adds a conditioning-adherence test. From each file's prefix alone it
+  generates music, then compares the instrument families produced with those requested
+  (precision, recall, exact match), by style. The baseline is the real opening of the same piece.
+- API: `style`, `composer` and `instruments` for conditioned models, validated before the job is
+  queued; unconditioned models reject them. With an upload, instruments default to the upload's.
+  Control tokens can only appear in the prefix (never sampled), and each generation stores the
+  controls it used.
+- Studio shows a Conditioning panel only when the loaded model has control tokens. The piano roll
+  colours up to three tracks (palette checked for colour-blind and normal-vision separation on
+  the app's surface), folds the rest into "Other", draws drums as outlines and has a track legend.
+  The preview synth plays drums as short noise hits instead of pitched tones.
+
 ### Tests
-75 Python tests pass (`pytest`, on CPU), including real FluidSynth rendering, API end-to-end, and
-the Transformer (causality, KV cache, training, exact resume). 6 frontend tests pass (`npm test`).
+89 Python tests pass with the GPU visible (87 passed, 2 GPU-only skipped on CPU), including real
+FluidSynth rendering, API end-to-end (also with a conditioned tokenizer), the Transformer
+(causality, KV cache, training, exact resume), Lakh grouping and near-duplicates, and
+conditioning prefixes and transposition. 9 frontend tests pass (`npm test`). CI runs the
+Python tests on Ubuntu and Windows, and the frontend checks.
 
 ## Next
-1. Listen to the 6 saved sample pairs (`runs/lstm_baseline_20261224_151750/eval/samples_validation_best/`).
-2. Record per-sample results in the evaluation report (validity reasons, copied runs), so the
-   2 failing real continuations and the longest training matches (44 notes LSTM, 66 notes
-   Transformer) can be found and checked.
-3. Listen to the Transformer samples against the LSTM ones (`outputs/*_baseline_samples/`).
-4. Reduce Transformer overfitting: transposition augmentation, more dropout, then compare.
-5. Visual review of the UI in a browser.
-6. Profile generation speed.
+1. Listen to the saved sample pairs (`runs/*/eval/samples_validation_best/`, WAVs in `outputs/`).
+2. Stop long trills at generation time (e.g. a repetition limit on two-pitch alternation), then
+   re-measure with the trill metric.
+3. Visual review of the UI in a browser.
+4. Profile generation speed.
