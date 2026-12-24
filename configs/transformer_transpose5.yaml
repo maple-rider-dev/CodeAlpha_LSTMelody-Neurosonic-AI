@@ -1,0 +1,44 @@
+# M7 ablation: transformer_baseline.yaml plus pitch transposition of training windows (+-5 semitones,
+# one shift per window within the 21-109 pitch-token range). Everything else is identical, so the only
+# difference from the M6 baseline (best val 2.1718 at epoch 7) is the augmentation. Validation is not
+# transposed.
+name: transformer_transpose5
+runs_dir: runs
+data:
+  cache_dir: data/processed/maestro-v3.0.0/b21c97c6d674a04e   # strict split, REMI-16, vocab 347
+  seq_len: 512
+  train_samples_per_epoch: 40960   # same as the LSTM: ~21M tokens per epoch
+  val_max_windows: 2000
+  num_workers: 4
+  pin_memory: true
+  augment_transpose: 5           # one uniform shift in [-5, 5] per window, clipped to the piano range
+model:
+  type: transformer
+  params:
+    d_model: 512
+    n_layers: 8
+    n_heads: 8
+    ffn_mult: 4
+    dropout: 0.1
+    max_len: 512                  # = seq_len; also the KV-cache window for generation
+    tie_weights: true
+train:
+  batch_size: 64
+  grad_accum_steps: 2
+  epochs: 30
+  lr: 0.0006
+  min_lr_ratio: 0.05
+  warmup_steps: 300
+  weight_decay: 0.1
+  betas: [0.9, 0.98]
+  grad_clip: 1.0
+  precision: bf16                 # to be confirmed for this model by the precision check
+  allow_tf32: false
+  max_vram_fraction: 0.9
+  early_stopping_patience: 5
+  min_delta: 0.001
+  log_every_steps: 50
+  checkpoint_every_steps: 1000
+  seed: 1234
+  deterministic: false
+notes: "Ablation of M6 baseline: only change is transposition augmentation."

@@ -20,10 +20,16 @@ from ..inference.loader import LoadedModel, load_model
 from ..inference.sampling import SamplingConfig, generate
 from ..midi_io import load_notes, postprocess_midi
 from ..render.audio import RenderError, render_status, render_wav
+from ..tokenization import conditioning
 from .schemas import GenerateRequest
 from .settings import Settings
 
 ID_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def symusic_score(path: Path):
+    import symusic
+    return symusic.Score(str(path))
 
 
 def now() -> str:
@@ -114,23 +120,32 @@ class InferenceService:
             raise ValueError(f"max_new_tokens must be <= {self.s.max_new_tokens_limit}")
         if req.num_samples > self.s.max_samples_limit:
             raise ValueError(f"num_samples must be <= {self.s.max_samples_limit}")
-        if req.upload_id:
-            self.upload_path(req.upload_id)    # validate before queueing
+        upload = self.upload_path(req.upload_id) if req.upload_id else None   # validate before queueing
+        controls = self.controls_for(self.active, req, upload)
         if req.render_audio and not render_status()["available"]:
             raise Conflict("audio rendering unavailable: FluidSynth/SoundFont not configured")
         job = Job(uuid.uuid4().hex)
         self.jobs[job.job_id] = job
-        self._pool.submit(self._run, job, req)
+        self._pool.submit(self._run, job, req, controls)
         return job
 
-    def _run(self, job: Job, req: GenerateRequest) -> None:
+    @staticmethod
+    def controls_for(lm: LoadedModel, req: GenerateRequest, upload: Path | None) -> list[str]:
+        """Validated conditioning controls; ValueError (400) for an invalid combination."""
+        score = None
+        if upload is not None and req.instruments is None and conditioning.options(lm.tokenizer):
+            import symusic
+            score = symusic.Score(str(upload))
+        return conditioning.build_controls(lm.tokenizer, req.style, req.composer, req.instruments, score)
+
+    def _run(self, job: Job, req: GenerateRequest, controls: list[str] | None = None) -> None:
         job.status = "running"
         try:
             with self._lock:
                 lm = self.active
             if lm is None:
                 raise Conflict("model was unloaded")
-            job.generation_ids = self._generate(lm, req)
+            job.generation_ids = self._generate(lm, req, controls or [])
             job.status = "done"
         except Exception as e:  # surfaced to the client
             job.status, job.error = "failed", f"{type(e).__name__}: {e}"[:500]
@@ -138,9 +153,14 @@ class InferenceService:
         finally:
             job.finished = now()
 
-    def _generate(self, lm: LoadedModel, req: GenerateRequest) -> list[str]:
+    def _generate(self, lm: LoadedModel, req: GenerateRequest, controls: list[str]) -> list[str]:
         tok = lm.tokenizer
-        if req.upload_id:
+        if controls:   # conditioned: [BOS, controls, cond:end] + the upload's first music tokens
+            prompt = tok.prefix_ids(controls)
+            if req.upload_id:
+                body = tok.encode_score(symusic_score(self.upload_path(req.upload_id)), add_special=False)
+                prompt += body[: req.prompt_tokens]
+        elif req.upload_id:
             prompt = tok.encode_file(self.upload_path(req.upload_id))[: req.prompt_tokens]
             if tok.bos_id is not None and (not prompt or prompt[0] != tok.bos_id):
                 prompt = [tok.bos_id, *prompt[: req.prompt_tokens - 1]]
@@ -149,6 +169,7 @@ class InferenceService:
         if not prompt:
             raise ValueError("prompt is empty after tokenization")
         forbid = [i for i in (tok.pad_id, tok.bos_id) if i is not None]
+        forbid += sorted(getattr(tok, "control_ids", {}).values())   # controls only in the prefix
         seed = req.seed if req.seed is not None else secrets.randbelow(2**31)  # always recorded
         is_stateful = lm.cfg.model.type == "lstm"
         cfg = SamplingConfig(max_new_tokens=req.max_new_tokens, temperature=req.temperature,
@@ -174,7 +195,7 @@ class InferenceService:
                 "model": {"run_id": lm.run_id, "checkpoint": lm.checkpoint,
                           "model_type": lm.cfg.model.type, "step": lm.step},
                 "request": req.model_dump(), "sample_index": i,
-                "seed_effective": seed, "prompt_tokens": len(prompt), "new_tokens": len(new),
+                "controls": controls, "seed_effective": seed, "prompt_tokens": len(prompt), "new_tokens": len(new),
                 "ended_with_eos": bool(tok.eos_id is not None and new and new[-1] == tok.eos_id),
                 "generation_time_s": round(gen_time, 3),
                 "validity": metrics.validity(notes), "features": metrics.features(notes),

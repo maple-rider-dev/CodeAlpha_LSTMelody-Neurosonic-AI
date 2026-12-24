@@ -125,3 +125,28 @@ def test_source_weights_change_sampling(tmp_path):
     write_split(d, "train", seqs, tok.vocab_size, {"a:1": P, "b:1": P})
     ds = RandomWindowDataset(d, "train", 16, 10, seed=0, pad_id=tok.pad_id, source_weights={"a": 9.0})
     assert ds.cdf[0] == pytest.approx(0.9)
+
+
+def test_instrument_controls_and_scores():
+    from neurosonic.tokenization import conditioning as cond
+
+    tok = MiditokTokenizer(_spec())
+    ids, P = tok.encode_with_prefix(_band(), cond.instrument_controls(_band()))
+    assert cond.instrument_controls(_band()) == ["inst:piano", "inst:bass", "inst:drums"]
+    names = cond.controls_in(tok, ids[:P])
+    assert names[-1] == COND_END and cond.group(names) == {"inst": ["piano", "bass", "drums"]}
+    # decoding the tokens recovers the same families
+    assert set(cond.instrument_controls(tok.decode_score(ids))) == {"inst:piano", "inst:bass", "inst:drums"}
+    r = cond.set_scores([{"a", "b"}, {"c"}], [{"a"}, {"c", "d"}])
+    assert (r["precision"], r["recall"], r["exact_match"]) == (round(2 / 3, 4), round(2 / 3, 4), 0.0)
+
+
+def test_sequential_source_filter(tmp_path):
+    tok = MiditokTokenizer(_spec())
+    ids, P = tok.encode_with_prefix(_band(), ["style:lakh"])
+    write_split(tmp_path, "validation", {"lakh:a": ids, "maestro:b": ids, "maestro:c": ids},
+                tok.vocab_size, {"lakh:a": P, "maestro:b": P, "maestro:c": P})
+    full = SequentialWindowDataset(tmp_path, "validation", 32, tok.pad_id)
+    lakh = SequentialWindowDataset(tmp_path, "validation", 32, tok.pad_id, source="lakh")
+    maestro = SequentialWindowDataset(tmp_path, "validation", 32, tok.pad_id, source="maestro")
+    assert len(lakh) * 3 == len(full) and len(maestro) == 2 * len(lakh)

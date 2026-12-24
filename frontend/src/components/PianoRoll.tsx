@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { NoteTuple } from "../api/types";
 import { fmtTime, isBlackKey, pitchName } from "../lib/format";
+import type { TrackStyle } from "../lib/tracks";
 
 const GUTTER = 36;
 
@@ -12,9 +13,10 @@ interface Props {
   height?: number;
   markerTime?: number | null; // e.g. end of the prompt
   markerLabel?: string;
+  styles?: Map<number, TrackStyle> | null;   // per-track colours (multi-track pieces)
 }
 
-export function PianoRoll({ notes, duration, position = 0, onSeek, height = 300, markerTime, markerLabel }: Props) {
+export function PianoRoll({ notes, duration, position = 0, onSeek, height = 300, markerTime, markerLabel, styles }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(800);
@@ -80,20 +82,32 @@ export function PianoRoll({ notes, duration, position = 0, onSeek, height = 300,
       if (markerLabel) { g.fillStyle = "#a78bfa"; g.font = "10.5px system-ui"; g.textBaseline = "top"; g.fillText(markerLabel, xOf(markerTime) + 5, 5); }
     }
 
-    // notes: opacity carries velocity; sounding notes glow cyan
+    // notes: opacity carries velocity; sounding notes glow cyan (single track) or brighten (tracks).
+    // Drums are outlines so they stay readable where they overlap pitched notes.
     const h = Math.max(1.5, rowH - 1);
     for (const n of notes) {
-      const [t, d, p, v] = n;
+      const [t, d, p, v, ti] = n;
       if (p < lo || p > hi) continue;
       const x = xOf(t);
       const w = Math.max(1.5, (d / dur) * plotW - 0.5);
       const y = yOf(p) + 0.5;
       const active = position >= t && position < t + d;
       const a = 0.35 + 0.65 * (v / 127);
-      g.fillStyle = active ? `rgba(34,211,238,${Math.min(1, a + 0.2)})` : `rgba(167,139,250,${a})`;
+      const st = styles?.get(ti);
       g.beginPath();
       g.roundRect(x, y, w, h, Math.min(2, h / 2));
-      g.fill();
+      if (!st) {
+        g.fillStyle = active ? `rgba(34,211,238,${Math.min(1, a + 0.2)})` : `rgba(167,139,250,${a})`;
+        g.fill();
+      } else if (st.drum) {
+        g.globalAlpha = active ? 1 : 0.4 + 0.5 * (v / 127);
+        g.strokeStyle = st.color; g.lineWidth = 1; g.stroke();
+        g.globalAlpha = 1;
+      } else {
+        g.globalAlpha = active ? 1 : a;
+        g.fillStyle = st.color; g.fill();
+        g.globalAlpha = 1;
+      }
     }
     // playhead
     if (position > 0) {
@@ -101,7 +115,7 @@ export function PianoRoll({ notes, duration, position = 0, onSeek, height = 300,
       g.fillStyle = "#22d3ee"; g.fillRect(x, 0, 1.5, height);
       g.fillStyle = "rgba(34,211,238,0.12)"; g.fillRect(x - 4, 0, 4, height);
     }
-  }, [notes, lo, hi, width, height, dur, position, markerTime, markerLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [notes, lo, hi, width, height, dur, position, markerTime, markerLabel, styles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMove = (e: React.MouseEvent) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -130,7 +144,8 @@ export function PianoRoll({ notes, duration, position = 0, onSeek, height = 300,
       />
       {hover && (
         <div className="tooltip" style={{ left: Math.min(hover.x + 12, width - 170), top: Math.max(4, hover.y - 64) }}>
-          <div className="t-head">{pitchName(hover.n[2])} · pitch {hover.n[2]}</div>
+          <div className="t-head">{styles?.get(hover.n[4])?.drum ? `drum ${hover.n[2]}` : `${pitchName(hover.n[2])} · pitch ${hover.n[2]}`}</div>
+          {styles?.get(hover.n[4]) && <div className="t-row"><span>track</span><b>{styles.get(hover.n[4])!.label}</b></div>}
           <div className="t-row"><span>onset</span><b>{fmtTime(hover.n[0])}</b></div>
           <div className="t-row"><span>duration</span><b>{hover.n[1].toFixed(3)} s</b></div>
           <div className="t-row"><span>velocity</span><b>{hover.n[3]}</b></div>

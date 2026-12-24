@@ -147,11 +147,14 @@ class RandomWindowDataset(_CacheBacked):
 
 class SequentialWindowDataset(_CacheBacked):
     def __init__(self, cache_dir, split: str, seq_len: int, pad_id: int,
-                 max_windows: int | None = None):
+                 max_windows: int | None = None, source: str | None = None):
+        """source: keep only files whose id starts with "<source>:" (e.g. "lakh")."""
         super().__init__(cache_dir, split)
         self.seq_len, self.pad_id = seq_len, pad_id
         windows = []
         for fi, e in enumerate(self.split.index):
+            if source is not None and not e["id"].startswith(source + ":"):
+                continue
             P = e.get("prefix", 0)
             if P:
                 # the window's first music token is itself a target (predicted from the prefix),

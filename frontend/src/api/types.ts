@@ -53,6 +53,8 @@ export interface ModelInfo {
   seq_len: number;
   device: string;
   tokenizer: Record<string, unknown>;
+  /** Conditioning values the model accepts; null for an unconditioned model. */
+  controls: { style?: string[]; composer?: string[]; inst?: string[] } | null;
 }
 
 export interface GenerateRequest {
@@ -64,6 +66,10 @@ export interface GenerateRequest {
   seed: number | null;
   upload_id: string | null;
   prompt_tokens: number;
+  style: string | null;
+  composer: string | null;
+  /** GM family names; null = take them from the upload. */
+  instruments: string[] | null;
   transpose: number;
   tempo_scale: number;
   max_seconds: number | null;
@@ -100,6 +106,7 @@ export interface Generation {
   request: GenerateRequest;
   sample_index: number;
   seed_effective: number;
+  controls?: string[];
   prompt_tokens: number;
   new_tokens: number;
   ended_with_eos: boolean;

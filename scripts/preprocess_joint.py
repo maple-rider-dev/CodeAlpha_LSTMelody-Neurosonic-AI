@@ -36,10 +36,9 @@ import symusic
 from neurosonic.data.maestro import load_metadata
 from neurosonic.data.splits import normalize_key
 from neurosonic.tokenization.cache import cache_id, write_cache_meta, write_split
+from neurosonic.tokenization.conditioning import DRUMS, FAMILIES, instrument_controls
 from neurosonic.tokenization.miditok_tok import COND_END, MiditokTokenizer, TokenizerSpec
 
-FAMILIES = ["piano", "chromatic", "organ", "guitar", "bass", "strings", "ensemble", "brass",
-            "reed", "pipe", "synth_lead", "synth_pad", "synth_fx", "ethnic", "percussive", "sfx"]
 N_COMPOSERS = 12
 DATASET = "joint-maestro-lakh"
 _TOK: MiditokTokenizer | None = None
@@ -49,18 +48,10 @@ def composer_name(composer: str) -> str:
     return normalize_key(composer.split("/")[0]).split()[-1]
 
 
-def instrument_controls(score: symusic.Score) -> list[str]:
-    fams = sorted({t.program // 8 for t in score.tracks if len(t.notes) and not t.is_drum})
-    out = [f"inst:{FAMILIES[f]}" for f in fams]
-    if any(len(t.notes) and t.is_drum for t in score.tracks):
-        out.append("inst:drums")
-    return out
-
-
 def build_spec(composers: list[str]) -> TokenizerSpec:
     controls = (["style:maestro", "style:lakh"]
                 + [f"composer:{c}" for c in composers] + ["composer:other"]
-                + [f"inst:{f}" for f in FAMILIES] + ["inst:drums", COND_END])
+                + [f"inst:{f}" for f in FAMILIES] + [DRUMS, COND_END])
     return TokenizerSpec(beat_res={"0_4": 16, "4_12": 4}, sustain_to_duration=True, merge_tracks=False,
                          use_programs=True, use_tempos=True, use_time_signatures=True,
                          control_tokens=controls)
@@ -137,9 +128,7 @@ def main() -> int:
         stats[split]["files_by_source"] = {
             src: sum(f.startswith(src + ":") for f in part) for src in ("maestro", "lakh")}
     tok.save(out)
-    inst_counts = Counter(t for f in seqs if split_of[f] == "train"
-                          for t in seqs[f][1:prefix[f] - 1]
-                          if t - tok.base_vocab_size < len(spec.control_tokens))
+    inst_counts = Counter(t for f in seqs if split_of[f] == "train" for t in seqs[f][1:prefix[f] - 1])
     names = {v: k for k, v in tok.control_ids.items()}
     write_cache_meta(out, {
         "dataset": DATASET, "split_scheme": "strict", "cache_id": cid,

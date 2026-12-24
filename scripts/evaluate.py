@@ -10,8 +10,14 @@ reported for both, so each number has a "real music" baseline next to it:
   * repetition, between-sample diversity
   * copy detection vs TRAIN melodies (12-note interval n-grams), for generated AND reference
 
+Conditioned caches (M7): each prompt keeps its file's control prefix [BOS, controls, cond:end],
+loss is also reported per source, --source restricts prompts and loss to one dataset, and a
+conditioning-adherence test generates from each prefix alone (no music) and compares the
+instrument families produced with those requested. Its baseline is the start of the real piece.
+
   .venv\\Scripts\\python.exe scripts\\evaluate.py --run runs\\<run_a> [--run runs\\<run_b>] \\
-      [--split validation] [--num-prompts 48] [--prompt-tokens 256] [--new-tokens 1024]
+      [--split validation] [--num-prompts 48] [--prompt-tokens 256] [--new-tokens 1024] \\
+      [--source maestro|lakh]
 """
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ from neurosonic.eval import metrics
 from neurosonic.inference.loader import load_model
 from neurosonic.inference.sampling import SamplingConfig, generate
 from neurosonic.midi_io import notes_from_score
+from neurosonic.tokenization import conditioning as cond
 from neurosonic.tokenization.cache import TokenSplit
 from neurosonic.training.dataset import IGNORE_INDEX, SequentialWindowDataset
 from neurosonic.training.trainer import logits_of
@@ -59,29 +66,66 @@ def continuation_notes(tok, prompt: list[int], cont: list[int]) -> np.ndarray:
     return np.asarray(keep, dtype=np.float64).reshape(-1, 4)
 
 
-def pick_prompts(split: TokenSplit, bar_id: int, n: int, prompt_len: int, cont_len: int):
+def pick_prompts(split: TokenSplit, bar_id: int, n: int, prompt_len: int, cont_len: int,
+                 source: str | None = None):
     """Deterministic: n files evenly spaced over the (id-sorted) split; cut at a Bar token near
-    one third of each file. Files too short for prompt + continuation are skipped."""
+    one third of each file's music. Files too short for prompt + continuation are skipped. With a
+    control prefix of P tokens, the prompt is the prefix followed by prompt_len music tokens."""
     picks = []
-    idx = np.linspace(0, len(split) - 1, min(n * 2, len(split))).round().astype(int)
-    for i in dict.fromkeys(idx.tolist()):
+    cand = [i for i, e in enumerate(split.index) if source is None or e["id"].startswith(source + ":")]
+    if not cand:
+        return picks
+    idx = np.linspace(0, len(cand) - 1, min(n * 2, len(cand))).round().astype(int)
+    for i in (cand[k] for k in dict.fromkeys(idx.tolist())):
         seq = np.asarray(split.sequence(i))
-        if len(seq) < prompt_len + cont_len + 2:
+        P = split.index[i].get("prefix", 0)
+        if len(seq) - P < prompt_len + cont_len + 2:
             continue
-        lo = len(seq) // 3
+        lo = P + (len(seq) - P) // 3
         bars = np.flatnonzero(seq[lo: len(seq) - prompt_len - cont_len] == bar_id)
         start = lo + int(bars[0]) if len(bars) else lo
-        picks.append({"file": split.index[i]["id"], "start": start,
-                      "prompt": seq[start: start + prompt_len].tolist(),
-                      "reference": seq[start + prompt_len: start + prompt_len + cont_len].tolist()})
+        picks.append({"file": split.index[i]["id"], "start": start, "prefix_len": P,
+                      "prompt": seq[:P].tolist() + seq[start: start + prompt_len].tolist(),
+                      "reference": seq[start + prompt_len: start + prompt_len + cont_len].tolist(),
+                      "opening": seq[P: P + cont_len].tolist()})
         if len(picks) == n:
             break
     return picks
 
 
+def sources_of(split: TokenSplit) -> list[str]:
+    return sorted({e["id"].split(":", 1)[0] for e in split.index if ":" in e["id"]})
+
+
+def adherence(lm, picks, cfg: SamplingConfig, device) -> dict:
+    """Generate from each pick's control prefix alone; compare inst:* families produced with
+    those requested, overall and by style. Baseline: the real opening of the same piece."""
+    tok = lm.tokenizer
+    prefixes = [p["prompt"][: p["prefix_len"]] for p in picks]
+    gens = generate(lm.model, prefixes, cfg, device)
+
+    def fams(ids) -> set:
+        return set(cond.instrument_controls(tok.decode_score(ids)))
+
+    out: dict = {"by_style": {}}
+    req = [{c for c in cond.controls_in(tok, pre) if c.startswith("inst:")} for pre in prefixes]
+    gen = [fams(pre + g) for pre, g in zip(prefixes, gens, strict=True)]
+    real = [fams(pre + p["opening"]) for pre, p in zip(prefixes, picks, strict=True)]
+    style = [cond.group(cond.controls_in(tok, pre)).get("style", ["?"])[0] for pre in prefixes]
+    out["model"], out["real_opening"] = cond.set_scores(req, gen), cond.set_scores(req, real)
+    for st in sorted(set(style)):
+        k = [i for i, x in enumerate(style) if x == st]
+        out["by_style"][st] = {"model": cond.set_scores([req[i] for i in k], [gen[i] for i in k]),
+                               "real_opening": cond.set_scores([req[i] for i in k], [real[i] for i in k]),
+                               "drums_rate_model": round(sum(cond.DRUMS in gen[i] for i in k) / len(k), 4),
+                               "drums_rate_real": round(sum(cond.DRUMS in real[i] for i in k) / len(k), 4)}
+    return out
+
+
 @torch.no_grad()
-def split_loss(model, cache_dir, split, seq_len, pad_id, device, batch=64, max_windows=None) -> dict:
-    ds = SequentialWindowDataset(cache_dir, split, seq_len, pad_id, max_windows)
+def split_loss(model, cache_dir, split, seq_len, pad_id, device, batch=64, max_windows=None,
+               source=None) -> dict:
+    ds = SequentialWindowDataset(cache_dir, split, seq_len, pad_id, max_windows, source=source)
     loader = DataLoader(ds, batch_size=batch, shuffle=False, num_workers=0,
                         generator=torch.Generator().manual_seed(0))
     loss_sum, correct, count = 0.0, 0, 0
@@ -143,6 +187,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--ngram", type=int, default=12)
     ap.add_argument("--save-samples", type=int, default=6)
+    ap.add_argument("--source", default=None, help="only files whose id starts with '<source>:'")
     args = ap.parse_args()
     if args.split == "test":
         print("NOTE: evaluating on the TEST split. Use it for final reporting only, not model selection.")
@@ -158,7 +203,10 @@ def main() -> int:
         tok, cache_dir = lm.tokenizer, resolve(lm.cfg.data.cache_dir)
         if shared is None or shared["cache"] != cache_dir:
             split = TokenSplit.load(cache_dir, args.split)
-            picks = pick_prompts(split, tok.tok["Bar_None"], args.num_prompts, args.prompt_tokens, args.new_tokens)
+            picks = pick_prompts(split, tok.tok["Bar_None"], args.num_prompts, args.prompt_tokens,
+                                 args.new_tokens, args.source)
+            if not picks:
+                raise SystemExit(f"no {args.split} files long enough (source={args.source})")
             ref_notes = [continuation_notes(tok, p["prompt"], p["reference"]) for p in picks]
             print(f"building train {args.ngram}-gram index …", flush=True)
             index = build_train_index(cache_dir, tok, args.ngram)
@@ -170,15 +218,21 @@ def main() -> int:
                 "diversity": metrics.diversity(ref_notes),
                 "copy_vs_train": copy_stats(index, ref_notes),
             }
-            report["reference"] = {"cache": str(cache_dir), "prompts": len(picks),
+            report["reference"] = {"cache": str(cache_dir), "prompts": len(picks), "source": args.source,
                                    "files": [p["file"] for p in picks], "train_ngrams": len(index),
                                    **reference_block}
         picks, ref_notes, index = shared["picks"], shared["ref_notes"], shared["index"]
 
-        loss = split_loss(lm.model, cache_dir, args.split, lm.cfg.data.seq_len, tok.pad_id, device)
+        loss = split_loss(lm.model, cache_dir, args.split, lm.cfg.data.seq_len, tok.pad_id, device,
+                          source=args.source)
+        srcs = sources_of(TokenSplit.load(cache_dir, args.split))
+        loss_by_source = ({s_: split_loss(lm.model, cache_dir, args.split, lm.cfg.data.seq_len,
+                                          tok.pad_id, device, source=s_) for s_ in srcs}
+                          if len(srcs) > 1 and args.source is None else None)
+        controls = sorted(getattr(tok, "control_ids", {}).values())
         cfg = SamplingConfig(max_new_tokens=args.new_tokens, temperature=args.temperature,
                              top_p=args.top_p, seed=args.seed, eos_id=tok.eos_id,
-                             forbid_ids=[tok.pad_id, tok.bos_id],
+                             forbid_ids=[tok.pad_id, tok.bos_id, *controls],
                              context_limit=None if lm.cfg.model.type == "lstm" else lm.cfg.data.seq_len)
         tg = time.perf_counter()
         conts = generate(lm.model, [p["prompt"] for p in picks], cfg, device)
@@ -188,6 +242,7 @@ def main() -> int:
         block = {
             "checkpoint": lm.info() | {"tokenizer": None},
             f"{args.split}_loss": loss,
+            f"{args.split}_loss_by_source": loss_by_source,
             "generation": {"seconds": round(gen_s, 1), "tokens": sum(map(len, conts)),
                            "tokens_per_s": round(sum(map(len, conts)) / gen_s, 1),
                            "ended_with_eos": sum(bool(c and c[-1] == tok.eos_id) for c in conts)},
@@ -198,6 +253,7 @@ def main() -> int:
             "distribution_vs_reference": metrics.compare_distributions(gen_notes, ref_notes),
             "diversity": metrics.diversity(gen_notes),
             "copy_vs_train": copy_stats(index, gen_notes),
+            "conditioning_adherence": adherence(lm, picks, cfg, device) if controls else None,
             "elapsed_s": round(time.perf_counter() - t0, 1),
         }
         report["runs"][run_dir.name] = block
@@ -216,6 +272,8 @@ def main() -> int:
         print(f"\n== {run_dir.name} ({args.checkpoint})")
         print(f"  {args.split} loss {b[f'{args.split}_loss']['loss']}  ppl {b[f'{args.split}_loss']['perplexity']}  "
               f"acc {b[f'{args.split}_loss']['accuracy']}")
+        for s_, v in (b[f"{args.split}_loss_by_source"] or {}).items():
+            print(f"    {s_}: loss {v['loss']}  acc {v['accuracy']}  tokens {v['tokens']:,}")
         print(f"  generation {b['generation']['tokens_per_s']} tok/s ({b['generation']['seconds']} s)")
         print(f"  validity {b['validity_rate']} (real {report['reference']['validity_rate']})  "
               f"token errors {b['token_error_rate']} (real {report['reference']['token_error_rate']})")
@@ -223,6 +281,12 @@ def main() -> int:
         print(f"  overlap with real continuations: {oa}")
         print(f"  diversity {b['diversity']}  (real {report['reference']['diversity']})")
         print(f"  copy vs train {b['copy_vs_train']}  (real {report['reference']['copy_vs_train']})")
+        if b["conditioning_adherence"]:
+            a = b["conditioning_adherence"]
+            print(f"  instrument adherence: model {a['model']}  (real opening {a['real_opening']})")
+            for st, v in a["by_style"].items():
+                print(f"    {st}: model F1 {v['model']['f1']} exact {v['model']['exact_match']}  "
+                      f"real F1 {v['real_opening']['f1']}  drums {v['drums_rate_model']} vs {v['drums_rate_real']}")
 
     out = Path(args.run[0]).resolve() / "eval" / f"eval_{args.split}_{time.strftime('%Y%m%d_%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

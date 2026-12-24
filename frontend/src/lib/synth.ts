@@ -7,7 +7,7 @@ import type { NoteTuple } from "../api/types";
 export class PreviewSynth {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private voices: { osc: OscillatorNode[]; gain: GainNode }[] = [];
+  private voices: { osc: AudioScheduledSourceNode[]; gain: GainNode }[] = [];
   private startedAt = 0;      // ctx time corresponding to `offset`
   private offset = 0;         // playback position (s) at startedAt
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -30,7 +30,7 @@ export class PreviewSynth {
   }
 
   /** Schedule notes from `from` seconds. Schedules in chunks to keep large pieces cheap. */
-  async play(notes: NoteTuple[], from: number, duration: number, onEnd: () => void): Promise<void> {
+  async play(notes: NoteTuple[], drumTracks: Set<number>, from: number, duration: number, onEnd: () => void): Promise<void> {
     this.stop();
     const ctx = this.ensure();
     if (ctx.state === "suspended") await ctx.resume();
@@ -44,9 +44,11 @@ export class PreviewSynth {
       if (!this.playing || !this.ctx) return;
       const now = this.position();
       while (i < notes.length && notes[i][0] < now + horizon) {
-        const [t, d, p, v] = notes[i];
+        const [t, d, p, v, ti] = notes[i];
         const start = this.startedAt + (t - from);
-        if (start + d > this.ctx.currentTime) this.voice(p, v, Math.max(start, this.ctx.currentTime), d);
+        if (drumTracks.has(ti)) {
+          if (start >= this.ctx.currentTime) this.drum(p, v, start);
+        } else if (start + d > this.ctx.currentTime) this.voice(p, v, Math.max(start, this.ctx.currentTime), d);
         i++;
       }
       if (now >= duration) {
@@ -88,6 +90,39 @@ export class PreviewSynth {
     const voice = { osc, gain };
     this.voices.push(voice);
     osc[0].onended = () => {
+      gain.disconnect();
+      this.voices = this.voices.filter((x) => x !== voice);
+    };
+  }
+
+  private noise: AudioBuffer | null = null;
+
+  /** GM drum note as a short filtered noise burst: kicks low and long, cymbals high and bright. */
+  private drum(pitch: number, velocity: number, start: number) {
+    const ctx = this.ctx!;
+    if (!this.noise) {
+      this.noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.5), ctx.sampleRate);
+      const ch = this.noise.getChannelData(0);
+      for (let k = 0; k < ch.length; k++) ch[k] = Math.random() * 2 - 1;
+    }
+    const kick = pitch === 35 || pitch === 36;
+    const cymbal = pitch >= 42 && pitch !== 43 && pitch !== 45 && pitch !== 47 && pitch !== 48 && pitch !== 50;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = kick ? "lowpass" : cymbal ? "highpass" : "bandpass";
+    filter.frequency.value = kick ? 140 : cymbal ? 7000 : 1800;
+    const gain = ctx.createGain();
+    const len = kick ? 0.25 : cymbal ? 0.18 : 0.12;
+    const peak = (velocity / 127) ** 1.5 * (kick ? 1.6 : 0.7);
+    gain.gain.setValueAtTime(peak, start);
+    gain.gain.exponentialRampToValueAtTime(1e-4, start + len);
+    src.connect(filter).connect(gain).connect(this.master!);
+    src.start(start);
+    src.stop(start + len + 0.02);
+    const voice = { osc: [src], gain };
+    this.voices.push(voice);
+    src.onended = () => {
       gain.disconnect();
       this.voices = this.voices.filter((x) => x !== voice);
     };

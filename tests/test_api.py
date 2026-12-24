@@ -169,3 +169,51 @@ def test_training_status_endpoints(client, tmp_path):
     d = client.get(f"/api/training/runs/{run.name}?max_points=10").json()
     assert len(d["steps"]) == 10 and d["steps"][-1]["step"] == 49
     assert d["epochs"][0]["val_loss"] == 4.0
+
+
+def test_unconditioned_model_rejects_controls(client):
+    client.post("/api/models/load", json={"run_id": "demo"})
+    assert client.get("/api/models/active").json()["active"]["controls"] is None
+    assert client.post("/api/generate", json={"style": "lakh"}).status_code == 422
+
+
+def cond_loader(runs_dir, run_id, checkpoint, device):
+    from neurosonic.tokenization.miditok_tok import COND_END, MiditokTokenizer, TokenizerSpec
+
+    tok = MiditokTokenizer(TokenizerSpec(merge_tracks=False, use_programs=True, use_tempos=True,
+                                         control_tokens=["style:maestro", "style:lakh", "composer:bach",
+                                                         "composer:other", "inst:piano", "inst:bass",
+                                                         "inst:drums", COND_END]))
+    torch.manual_seed(0)
+    model = LSTMLM(LSTMConfig(vocab_size=tok.vocab_size, emb_dim=8, hidden_dim=16, num_layers=1, dropout=0.0))
+    cfg = from_dict({"model": {"type": "lstm"}, "data": {"seq_len": 32}})
+    return LoadedModel(run_id, checkpoint, model.eval(), cfg, tok, torch.device("cpu"), 1, 1, None,
+                       sum(p.numel() for p in model.parameters()))
+
+
+def test_conditioned_generation(tmp_path):
+    s = Settings(runs_dir=tmp_path / "runs", outputs_dir=tmp_path / "out", device="cpu")
+    (tmp_path / "runs").mkdir()
+    with TestClient(create_app(s, InferenceService(s, model_loader=cond_loader))) as c:
+        info = c.post("/api/models/load", json={"run_id": "cond"}).json()
+        assert info["controls"] == {"style": ["maestro", "lakh"], "composer": ["bach", "other"],
+                                    "inst": ["piano", "bass", "drums"]}
+        for bad in ({}, {"style": "jazz", "instruments": ["piano"]}, {"style": "lakh"},
+                    {"style": "lakh", "instruments": ["kazoo"]},
+                    {"style": "lakh", "composer": "bach", "instruments": ["piano"]},
+                    {"style": "maestro", "composer": "liszt", "instruments": ["piano"]}):
+            assert c.post("/api/generate", json={"max_new_tokens": 16, **bad}).status_code == 422, bad
+        r = c.post("/api/generate", json={"max_new_tokens": 48, "seed": 1, "style": "lakh",
+                                          "instruments": ["drums", "bass", "bass"]})
+        job = _wait(c, r.json()["job_id"])
+        assert job["status"] == "done", job
+        meta = c.get(f"/api/generations/{job['generation_ids'][0]}").json()
+        assert meta["controls"] == ["style:lakh", "inst:bass", "inst:drums"]   # training order, deduped
+        assert meta["prompt_tokens"] == 5                                      # BOS, style, 2 inst, cond:end
+        # maestro defaults the composer; an upload supplies the instruments
+        uid = c.post("/api/uploads", files={"file": ("m.mid", _midi_bytes(tmp_path), "audio/midi")}).json()["upload_id"]
+        job = _wait(c, c.post("/api/generate", json={"max_new_tokens": 16, "style": "maestro",
+                                                     "upload_id": uid, "prompt_tokens": 8}).json()["job_id"])
+        meta = c.get(f"/api/generations/{job['generation_ids'][0]}").json()
+        assert meta["controls"] == ["style:maestro", "composer:other", "inst:piano"]
+        assert meta["prompt_tokens"] == 5 + 8

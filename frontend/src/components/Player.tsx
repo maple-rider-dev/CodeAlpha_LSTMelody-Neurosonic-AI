@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NotesPayload, WaveformData } from "../api/types";
 import { fmtTime } from "../lib/format";
 import { PreviewSynth } from "../lib/synth";
+import { trackStyles } from "../lib/tracks";
 import { IconPause, IconPlay, IconStop } from "./Icons";
 import { PianoRoll } from "./PianoRoll";
 import { Waveform } from "./Waveform";
@@ -27,6 +28,8 @@ export function Player({ notes, wavUrl, waveform, rollHeight = 300, markerTime, 
   const synth = useRef<PreviewSynth | null>(null);
   const raf = useRef<number>(0);
   const duration = source === "wav" && waveform ? waveform.duration_s : notes.duration_s;
+  const tracks = useMemo(() => trackStyles(notes), [notes]);
+  const drumTracks = useMemo(() => new Set(notes.tracks.filter((t) => t.is_drum).map((t) => t.index)), [notes]);
 
   useEffect(() => setSource(wavUrl ? "wav" : "synth"), [wavUrl]);
 
@@ -58,7 +61,7 @@ export function Player({ notes, wavUrl, waveform, rollHeight = 300, markerTime, 
       await audio.current.play();
     } else {
       synth.current ??= new PreviewSynth();
-      await synth.current.play(notes.notes, pos >= duration ? 0 : pos, duration, () => {
+      await synth.current.play(notes.notes, drumTracks, pos >= duration ? 0 : pos, duration, () => {
         cancelAnimationFrame(raf.current);
         setPlaying(false);
         setPos(0);
@@ -89,7 +92,7 @@ export function Player({ notes, wavUrl, waveform, rollHeight = 300, markerTime, 
     if (source === "wav") {
       if (audio.current) audio.current.currentTime = clamped;
     } else if (synth.current?.playing) {
-      void synth.current.play(notes.notes, clamped, duration, () => setPlaying(false));
+      void synth.current.play(notes.notes, drumTracks, clamped, duration, () => setPlaying(false));
     } else {
       (synth.current ??= new PreviewSynth()).seek(clamped);
     }
@@ -98,7 +101,17 @@ export function Player({ notes, wavUrl, waveform, rollHeight = 300, markerTime, 
   return (
     <div className="grid" style={{ gap: 12 }}>
       <PianoRoll notes={notes.notes} duration={notes.duration_s} position={pos} onSeek={seek}
-                 height={rollHeight} markerTime={markerTime} markerLabel={markerLabel} />
+                 height={rollHeight} markerTime={markerTime} markerLabel={markerLabel} styles={tracks?.byTrack} />
+      {tracks && (
+        <ul className="track-legend" aria-label="Tracks">
+          {tracks.legend.map((e) => (
+            <li key={e.label}>
+              <span className={`swatch${e.drum ? " swatch-outline" : ""}`} style={e.drum ? { borderColor: e.color } : { background: e.color }} />
+              {e.label}<span className="muted">{e.notes.toLocaleString()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {source === "wav" && waveform && <Waveform data={waveform} position={pos} onSeek={seek} />}
       {wavUrl && (
         <audio ref={audio} src={wavUrl} preload="auto"

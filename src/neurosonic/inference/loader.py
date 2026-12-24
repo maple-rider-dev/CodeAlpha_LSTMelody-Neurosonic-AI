@@ -17,6 +17,7 @@ import torch
 
 from ..cuda import cuda_usable
 from ..envfile import resolve
+from ..tokenization import conditioning
 from ..tokenization.base import MusicTokenizer, load_tokenizer
 from ..training.config import ExperimentConfig, from_dict
 from ..training.trainer import build_model
@@ -90,7 +91,8 @@ class LoadedModel:
                 "model_params": self.cfg.model.params, "parameters": self.parameters,
                 "step": self.step, "epoch": self.epoch, "best_val_loss": self.best_val_loss,
                 "vocab_size": self.tokenizer.vocab_size, "seq_len": self.cfg.data.seq_len,
-                "device": str(self.device), "tokenizer": self.tokenizer.config()}
+                "device": str(self.device), "tokenizer": self.tokenizer.config(),
+                "controls": conditioning.options(self.tokenizer)}
 
 
 def load_model(runs_dir: Path, run_id: str, checkpoint: str = "best", device: str = "cuda",

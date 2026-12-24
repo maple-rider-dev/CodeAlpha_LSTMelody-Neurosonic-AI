@@ -7,10 +7,11 @@ import { Player } from "../components/Player";
 import { Alert, Empty, Panel, ValidBadge } from "../components/ui";
 import { fmtCompact, fmtDate, fmtInt, fmtNum, fmtTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
+import { FAMILY_LABEL } from "../lib/tracks";
 
 const DEFAULTS: GenerateRequest = {
   max_new_tokens: 1024, temperature: 1.0, top_k: 0, top_p: 0.95, num_samples: 1, seed: null,
-  upload_id: null, prompt_tokens: 256, transpose: 0, tempo_scale: 1.0, max_seconds: null,
+  upload_id: null, prompt_tokens: 256, style: null, composer: null, instruments: null, transpose: 0, tempo_scale: 1.0, max_seconds: null,
   render_audio: false, label: null,
 };
 
@@ -48,11 +49,29 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
   const active = models.data?.active ?? null;
   const loadable = (models.data?.runs ?? []).filter((r) => r.checkpoints.best || r.checkpoints.last);
   const renderOk = health.data?.render.available ?? false;
+  const controls = active?.controls ?? null;
   const set = <K extends keyof GenerateRequest>(k: K, v: GenerateRequest[K]) => setReq((r) => ({ ...r, [k]: v }));
 
   useEffect(() => {
     if (!loadRun && loadable.length) setLoadRun(loadable[0].run_id);
   }, [loadable, loadRun]);
+
+  // conditioning defaults whenever a different model is loaded
+  useEffect(() => {
+    setReq((r) => ({
+      ...r,
+      style: controls?.style?.[0] ?? null,
+      composer: null,
+      instruments: controls ? (controls.inst?.includes("piano") ? ["piano"] : controls.inst?.slice(0, 1) ?? []) : null,
+    }));
+  }, [active?.run_id, active?.checkpoint]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleInst = (i: string) => setReq((r) => {
+    const cur = r.instruments ?? [];
+    return { ...r, instruments: cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i] };
+  });
+  // with an upload, an empty instrument selection means "use the upload's instruments" (sent as null)
+  const instMissing = !!controls && !upload && !(req.instruments?.length);
 
   // open a generation (from the URL, or after a job finishes)
   useEffect(() => {
@@ -95,7 +114,11 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
   const clearUpload = () => { setUpload(null); setUploadNotes(null); set("upload_id", null); };
 
   const generate = () => run("Generating…", async () => {
-    const body = { ...req, seed: randomSeed ? null : req.seed ?? 0, label: req.label?.trim() || null };
+    const cond = controls
+      ? { style: req.style, composer: req.style === "maestro" ? req.composer : null,
+          instruments: req.instruments?.length ? req.instruments : null }
+      : { style: null, composer: null, instruments: null };
+    const body = { ...req, ...cond, seed: randomSeed ? null : req.seed ?? 0, label: req.label?.trim() || null };
     const j = await api.generate(body);
     setJob(j);
     const done = await waitForJob(j.job_id, setJob);
@@ -125,8 +148,9 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
       <div className="page-head">
         <div>
           <h1>Studio</h1>
-          <p>Generate from scratch or continue an uploaded MIDI. Transpose, tempo and length are applied to the
-            decoded MIDI after generation; the model is not conditioned on them yet.</p>
+          <p>Generate from scratch or continue an uploaded MIDI. Conditioned models also take a style, composer and
+            instruments. Transpose, tempo and length are applied to the decoded MIDI after generation; the model
+            is not conditioned on them.</p>
         </div>
       </div>
       {error && <div style={{ marginBottom: 12 }}><Alert kind="bad">{error}</Alert></div>}
@@ -164,7 +188,8 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
 
           <Panel title="Sampling">
             <Slider label="New tokens" value={req.max_new_tokens} min={64} max={4096} step={64}
-                    onChange={(v) => set("max_new_tokens", v)} hint="≈ 37 tokens per second of music (REMI-16)" />
+                    onChange={(v) => set("max_new_tokens", v)}
+                    hint={controls ? "Multi-track tokens: density depends on the number of instruments" : "≈ 37 tokens per second of music (REMI-16)"} />
             <Slider label="Temperature" value={req.temperature} min={0.1} max={2} step={0.05}
                     onChange={(v) => set("temperature", v)} format={(v) => v.toFixed(2)} />
             <Slider label="Top-p" value={req.top_p} min={0.05} max={1} step={0.01}
@@ -183,6 +208,48 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
               <span className="hint">The seed actually used is stored with every generation.</span>
             </div>
           </Panel>
+
+          {controls && (
+            <Panel title="Conditioning" sub="Control tokens at the start of the sequence">
+              {controls.style && (
+                <div className="field">
+                  <span className="label">Style</span>
+                  <div className="seg" role="group" aria-label="Style">
+                    {controls.style.map((st) => (
+                      <button key={st} aria-pressed={req.style === st} onClick={() => set("style", st)}>
+                        {st === "maestro" ? "Classical piano (MAESTRO)" : st === "lakh" ? "Pop / multi-track (Lakh)" : st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {req.style === "maestro" && controls.composer && (
+                <div className="field">
+                  <label htmlFor="composer">Composer</label>
+                  <select id="composer" className="input" value={req.composer ?? "other"}
+                          onChange={(e) => set("composer", e.target.value)}>
+                    {controls.composer.map((c) => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}
+                  </select>
+                </div>
+              )}
+              {controls.inst && (
+                <div className="field">
+                  <span className="label">Instruments</span>
+                  <div className="chips" role="group" aria-label="Instruments">
+                    {controls.inst.map((i) => (
+                      <button key={i} className="chip" aria-pressed={!!req.instruments?.includes(i)} onClick={() => toggleInst(i)}>
+                        {FAMILY_LABEL[i] ?? i}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="hint">
+                    {upload && !req.instruments?.length ? "None selected: the uploaded file's instruments are used."
+                      : instMissing ? "Choose at least one instrument." : "General MIDI families the model is asked to use."}
+                  </span>
+                </div>
+              )}
+            </Panel>
+          )}
 
           <Panel title="Continuation" sub="Optional: continue an existing MIDI file">
             {upload ? (
@@ -230,7 +297,7 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
                      onChange={(e) => set("label", e.target.value)} />
             </div>
             <button className="btn btn-primary" style={{ width: "100%", height: 40 }} onClick={generate}
-                    disabled={!active || !!busy}>
+                    disabled={!active || !!busy || instMissing}>
               {busy === "Generating…" ? <><IconLoader />{job?.status === "queued" ? "Queued…" : "Generating…"}</> : <><IconSpark />Generate</>}
             </button>
             {!active && <span className="hint">Load a model to enable generation.</span>}
@@ -287,6 +354,7 @@ export default function Studio({ navigate, selectedId }: { navigate: Navigate; s
                   <dt>Repeated 8-grams</dt><dd>{fmtNum(f.repetition_8gram, 3)}</dd>
                   <dt>Longest repeat</dt><dd>{fmtNum(f.longest_repeat_fraction, 3)}</dd>
                   <dt>Seed</dt><dd>{gen.seed_effective}</dd>
+                  {!!gen.controls?.length && <><dt>Controls</dt><dd className="mono" style={{ fontSize: 11.5 }}>{gen.controls.join(" ")}</dd></>}
                   <dt>Tokens</dt><dd>{gen.prompt_tokens} prompt + {gen.new_tokens} new{gen.ended_with_eos ? " (EOS)" : ""}</dd>
                   <dt>Time</dt><dd>{fmtNum(gen.generation_time_s, 2)} s</dd>
                 </dl>
