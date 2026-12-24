@@ -87,7 +87,7 @@ def analyze_midi(path: str | Path, rel: str | None = None) -> MidiInfo:
     try:
         score_t = symusic.Score.from_midi(data)
         score = score_t.to("second")
-    except Exception as e:  # noqa: BLE001 - any parser failure means corrupt
+    except Exception as e:  # any parser failure means corrupt
         info.status, info.error = "corrupt", f"{type(e).__name__}: {e}"[:300]
         return info
 

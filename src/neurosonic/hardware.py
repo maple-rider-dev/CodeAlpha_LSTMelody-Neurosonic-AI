@@ -6,14 +6,18 @@ Results are plain dicts so they can be written to JSON and compared across runs.
 
 from __future__ import annotations
 
+import math
 import platform
 import time
 import traceback
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
+
+from .cuda import cuda_usable
 
 
 def _err(e: BaseException) -> str:
@@ -26,11 +30,13 @@ def environment_info() -> dict[str, Any]:
         "platform": platform.platform(),
         "torch": torch.__version__,
         "torch_cuda": torch.version.cuda,
-        "cudnn": torch.backends.cudnn.version() if torch.backends.cudnn.is_available() else None,
-        "cuda_available": torch.cuda.is_available(),
-        "arch_list": torch.cuda.get_arch_list() if torch.cuda.is_available() else [],
+        # cudnn.version() also fails when CUDA is built in but no device is visible
+        "cudnn": torch.backends.cudnn.version()
+        if cuda_usable() and torch.backends.cudnn.is_available() else None,
+        "cuda_available": cuda_usable(),
+        "arch_list": torch.cuda.get_arch_list() if cuda_usable() else [],
     }
-    if torch.cuda.is_available():
+    if cuda_usable():
         p = torch.cuda.get_device_properties(0)
         free, total = torch.cuda.mem_get_info(0)
         info.update(
@@ -76,7 +82,7 @@ def matmul_probe(dtype: torch.dtype, n: int = 4096, check_n: int = 512) -> dict[
         t = _time_cuda(lambda: a @ b)
         out["tflops"] = round(2 * n**3 / t / 1e12, 2)
         out["ok"] = out["finite"] and rel < 0.05
-    except Exception as e:  # noqa: BLE001 - we want to record any failure
+    except Exception as e:  # we want to record any failure
         out.update(ok=False, error=_err(e))
     finally:
         torch.cuda.empty_cache()
@@ -129,13 +135,13 @@ def amp_train_step_probe(dtype: torch.dtype | None, steps: int = 20, warmup: int
             first_loss=round(losses[0], 4),
             last_loss=round(losses[-1], 4),
             loss_decreased=losses[-1] < losses[0],
-            finite=all(map(lambda v: v == v and abs(v) != float("inf"), losses))
+            finite=all(math.isfinite(v) for v in losses)
             and bool(torch.isfinite(gn)),
             step_ms=round((time.perf_counter() - t0) / steps * 1000, 2),
             peak_mem_mib=round(torch.cuda.max_memory_allocated() / 2**20, 1),
         )
         out["ok"] = out["finite"] and out["loss_decreased"]
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         out.update(ok=False, error=_err(e))
     finally:
         torch.cuda.empty_cache()
@@ -167,7 +173,7 @@ def sdpa_probe(dtype: torch.dtype = torch.float16, seq: int = 1024) -> dict[str,
             err = (outp.float() - ref.float()).abs().max().item()
             results[name] = {"ok": err < tol, "max_abs_err": round(err, 5), "tolerance": tol,
                              "ms": round(t * 1000, 3)}
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             results[name] = {"ok": False, "error": _err(e)}
     torch.cuda.empty_cache()
     return results
@@ -177,10 +183,10 @@ def compile_probe() -> dict[str, Any]:
     """torch.compile needs Triton; on native Windows it is often unavailable. Record, don't assume."""
     out: dict[str, Any] = {}
     try:
-        import triton  # noqa: F401
+        import triton
 
         out["triton"] = getattr(triton, "__version__", "unknown")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         out["triton"] = None
         out["triton_error"] = _err(e)
     try:
@@ -188,7 +194,7 @@ def compile_probe() -> dict[str, Any]:
         x = torch.randn(1024, 1024, device="cuda")
         ok = torch.allclose(fn(x), F.gelu(x) * 2 + 1, atol=1e-5)
         out["ok"] = bool(ok)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         out.update(ok=False, error=_err(e), trace_tail=traceback.format_exc()[-400:])
     return out
 
@@ -201,9 +207,9 @@ def transfer_probe(mib: int = 256) -> dict[str, Any]:
         try:
             h = torch.empty(n, dtype=torch.float32, pin_memory=pin)
             d = torch.empty(n, dtype=torch.float32, device="cuda")
-            t = _time_cuda(lambda: d.copy_(h, non_blocking=pin), warmup=2, iters=5)
+            t = _time_cuda(lambda d=d, h=h, pin=pin: d.copy_(h, non_blocking=pin), warmup=2, iters=5)
             out[f"{name}_gbps"] = round(mib / 1024 / t, 2)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out[f"{name}_error"] = _err(e)
     torch.cuda.empty_cache()
     return out
@@ -211,7 +217,7 @@ def transfer_probe(mib: int = 256) -> dict[str, Any]:
 
 def run_all() -> dict[str, Any]:
     report: dict[str, Any] = {"environment": environment_info()}
-    if not torch.cuda.is_available():
+    if not cuda_usable():
         report["error"] = "CUDA not available; GPU probes skipped"
         return report
     torch.backends.cuda.matmul.allow_tf32 = False

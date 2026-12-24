@@ -6,15 +6,15 @@ import pytest
 
 symusic = pytest.importorskip("symusic")
 pytest.importorskip("httpx")
-import torch  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+import torch
+from fastapi.testclient import TestClient
 
-from neurosonic.api.app import create_app  # noqa: E402
-from neurosonic.api.service import InferenceService  # noqa: E402
-from neurosonic.api.settings import Settings  # noqa: E402
-from neurosonic.inference.loader import LoadedModel, RunNotFound  # noqa: E402
-from neurosonic.models.lstm import LSTMConfig, LSTMLM  # noqa: E402
-from neurosonic.training.config import from_dict  # noqa: E402
+from neurosonic.api.app import create_app
+from neurosonic.api.service import InferenceService
+from neurosonic.api.settings import Settings
+from neurosonic.inference.loader import LoadedModel, RunNotFound
+from neurosonic.models.lstm import LSTMLM, LSTMConfig
+from neurosonic.training.config import from_dict
 
 VOCAB = 40
 

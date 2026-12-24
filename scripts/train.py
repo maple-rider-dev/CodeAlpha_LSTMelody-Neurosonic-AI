@@ -15,10 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import yaml  # noqa: E402
+import yaml
 
-from neurosonic.training.config import from_dict  # noqa: E402
-from neurosonic.training.trainer import Trainer  # noqa: E402
+from neurosonic.training.config import from_dict
+from neurosonic.training.trainer import Trainer
 
 
 def main() -> int:

@@ -1,7 +1,8 @@
 """License and attribution records for every supported dataset.
 
-`verified` is True only once the license text has been checked against files actually on disk.
-Unverified records are placeholders to be confirmed when the dataset is supplied.
+`verified` is True only once the license has been checked against the dataset's own files on disk,
+or against its official page when the download ships no license file (the check is noted). Unverified
+records are placeholders to be confirmed when the dataset is supplied.
 """
 
 from __future__ import annotations
@@ -54,7 +55,14 @@ LAKH = DatasetLicense(
     "Lakh MIDI Dataset by Colin Raffel.",
     "Colin Raffel. Learning-Based Methods for Comparing Sequences, with Applications to "
     "Audio-to-MIDI Alignment and Matching. PhD thesis, Columbia University, 2016.",
-    "https://colinraffel.com/projects/lmd/", False, _PENDING,
+    "https://colinraffel.com/projects/lmd/",
+    # The official page says the dataset "is distributed with a CC-BY 4.0 license" and asks users to
+    # reference the page and the thesis (checked 2026-12-24). clean_midi.tar.gz has no license file.
+    True,
+    "Commercial use is left unclear on purpose: CC BY 4.0 covers the dataset, but the files are "
+    "transcriptions of mostly copyrighted songs, and the page says per-file authorship cannot be "
+    "attributed. Used here for non-commercial research only. Subset used: Clean MIDI "
+    "(clean_midi.tar.gz, 234,283,029 bytes, SHA-256 de1bb64c...f8c33dc5, 17,257 files).",
 )
 GIANTMIDI = DatasetLicense(
     "GiantMIDI-Piano", "unknown", "See dataset terms", None, None,

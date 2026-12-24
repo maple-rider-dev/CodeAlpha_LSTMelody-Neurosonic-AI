@@ -2,7 +2,7 @@ import pytest
 
 symusic = pytest.importorskip("symusic")
 
-from neurosonic.midi_io import load_notes, piano_roll_payload, postprocess_midi  # noqa: E402
+from neurosonic.midi_io import load_notes, piano_roll_payload, postprocess_midi
 
 
 def _write(path, n=8, qpm=120.0):

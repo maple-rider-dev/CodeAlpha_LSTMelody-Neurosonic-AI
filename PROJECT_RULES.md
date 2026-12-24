@@ -21,9 +21,13 @@ Research platform for symbolic (MIDI) music generation, trained locally on one R
 - GPU smoke test: `.venv\Scripts\python.exe scripts\gpu_smoke_test.py`
 - Tests: `.venv\Scripts\python.exe -m pytest`
 
-## Layout (planned; see ARCHITECTURE.md as it is written)
-`src/neurosonic/` (data, tokenization, models, training, eval, inference, render), `backend/` (FastAPI),
-`frontend/` (Vite + React + TS), `configs/`, `scripts/`, `tests/`, `docs/`. Gitignored: `data/`, `runs/`, `checkpoints/`.
+## Layout (details in docs/ARCHITECTURE.md)
+`src/neurosonic/` (data, tokenization, models, training, eval, inference, render, api), `frontend/`
+(Vite + React + TS), `configs/`, `scripts/`, `tests/`, `docs/`, `.github/workflows/` (CI).
+Gitignored: `data/`, `datasets/`, `runs/`, `checkpoints/`, `outputs/`, `tools/`.
+- Lint: `.venv\Scripts\python.exe -m ruff check src tests scripts` (rules pinned in `pyproject.toml`).
+- In PowerShell, `$env:CUDA_VISIBLE_DEVICES=""` *removes* the variable; to test without the GPU, set it
+  from bash (`CUDA_VISIBLE_DEVICES="" ...`).
 
 ## Milestones
 M0 scaffold + GPU smoke test → M1 MAESTRO pipeline → M2 LSTM + trainer → M3 eval/generation/render →

@@ -164,7 +164,7 @@ class MiditokTokenizer:
         (d / META_FILE).write_text(json.dumps(self.spec.to_dict(), indent=2), encoding="utf-8")
 
     @classmethod
-    def load(cls, directory: str | Path) -> "MiditokTokenizer":
+    def load(cls, directory: str | Path) -> MiditokTokenizer:
         d = Path(directory)
         spec_d = json.loads((d / META_FILE).read_text(encoding="utf-8"))
         spec_d["pitch_range"] = tuple(spec_d["pitch_range"])

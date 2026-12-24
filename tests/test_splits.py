@@ -1,7 +1,11 @@
 import pytest
 
 from neurosonic.data.splits import (
-    SplitItem, check_disjoint, composition_key, normalize_key, strict_split,
+    SplitItem,
+    check_disjoint,
+    composition_key,
+    normalize_key,
+    strict_split,
 )
 
 

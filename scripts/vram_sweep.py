@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -19,12 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import torch  # noqa: E402
-import torch.nn.functional as F  # noqa: E402
+import torch
+import torch.nn.functional as F
 
-from neurosonic.tokenization.cache import load_cache_meta  # noqa: E402
-from neurosonic.training.config import load_config  # noqa: E402
-from neurosonic.training.trainer import _DTYPES, build_model, logits_of  # noqa: E402
+from neurosonic.tokenization.cache import load_cache_meta
+from neurosonic.training.config import load_config
+from neurosonic.training.trainer import _DTYPES, build_model, logits_of
 
 
 def measure(cfg, vocab, pad, batch, seq, precision, steps=5, warmup=2) -> dict:
@@ -55,13 +56,13 @@ def measure(cfg, vocab, pad, batch, seq, precision, steps=5, warmup=2) -> dict:
             losses.append(loss.item())
         torch.cuda.synchronize()
         dt = (time.perf_counter() - t0) / steps
-        rec.update(ok=all(l == l for l in losses), peak_alloc_mib=round(torch.cuda.max_memory_allocated() / 2**20),
+        rec.update(ok=all(math.isfinite(v) for v in losses), peak_alloc_mib=round(torch.cuda.max_memory_allocated() / 2**20),
                    peak_reserved_mib=round(torch.cuda.max_memory_reserved() / 2**20),
                    step_ms=round(dt * 1000, 1), tokens_per_s=round(batch * seq / dt),
                    samples_per_s=round(batch / dt, 1))
     except torch.cuda.OutOfMemoryError:
         rec.update(ok=False, oom=True)
-    except Exception as e:  # noqa: BLE001 - e.g. a precision unsupported by a kernel
+    except Exception as e:  # e.g. a precision unsupported by a kernel
         rec.update(ok=False, error=f"{type(e).__name__}: {e}"[:300])
     finally:
         del model, opt

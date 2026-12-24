@@ -49,7 +49,7 @@ def melody_line(notes: np.ndarray) -> np.ndarray:
     if not len(notes):
         return np.zeros(0)
     out, last_t, best = [], None, -1
-    for t, p in zip(notes[:, ONSET], notes[:, PITCH]):
+    for t, p in zip(notes[:, ONSET], notes[:, PITCH], strict=True):
         if last_t is None or t - last_t > 1e-3:
             if last_t is not None:
                 out.append(best)
@@ -99,7 +99,7 @@ def polyphony_profile(notes: np.ndarray, frame_s: float = 0.05) -> np.ndarray:
     if not len(notes):
         return np.zeros(0, dtype=int)
     end = float((notes[:, ONSET] + notes[:, DUR]).max())
-    nf = int(math.ceil(end / frame_s)) + 1
+    nf = math.ceil(end / frame_s) + 1
     diff = np.zeros(nf + 1, dtype=np.int64)
     s = np.floor(notes[:, ONSET] / frame_s).astype(int)
     e = np.maximum(np.ceil((notes[:, ONSET] + notes[:, DUR]) / frame_s).astype(int), s + 1)
@@ -146,14 +146,14 @@ def features(notes) -> dict:
     intervals = np.diff(mel)
     end = float((n[:, ONSET] + n[:, DUR]).max())
     return {
-        "n_notes": int(len(n)),
+        "n_notes": len(n),
         "duration_s": round(end, 3),
         "notes_per_s": round(len(n) / max(end, 1e-6), 3),
         "pitch_mean": round(float(n[:, PITCH].mean()), 2),
         "pitch_std": round(float(n[:, PITCH].std()), 2),
         "pitch_range": int(n[:, PITCH].max() - n[:, PITCH].min()),
         "pitch_class_entropy": round(entropy(h["pitch_class"]), 4),
-        "unique_pitches": int(len(np.unique(n[:, PITCH]))),
+        "unique_pitches": len(np.unique(n[:, PITCH])),
         "duration_median_s": round(float(np.median(n[:, DUR])), 4),
         "velocity_mean": round(float(n[:, VEL].mean()), 2),
         "velocity_std": round(float(n[:, VEL].std()), 2),
@@ -184,7 +184,7 @@ def validity(notes, max_polyphony: int = 24) -> dict:
         reasons.append("velocity_out_of_range")
     if poly_max > max_polyphony:
         reasons.append("excessive_polyphony")
-    return {"valid": not reasons, "reasons": reasons, "n_notes": int(len(n)),
+    return {"valid": not reasons, "reasons": reasons, "n_notes": len(n),
             "frac_out_of_piano_range": out_of_range, "frac_zero_duration": zero_dur,
             "frac_bad_velocity": bad_vel, "polyphony_max": poly_max}
 
@@ -255,7 +255,7 @@ class NgramIndex:
     def copied_fraction(self, notes) -> dict:
         g = self._grams(notes)
         if not len(g) or not len(self._hashes):
-            return {"ngrams": int(len(g)), "copied_fraction": 0.0, "longest_copied_run_notes": 0}
+            return {"ngrams": len(g), "copied_fraction": 0.0, "longest_copied_run_notes": 0}
         pos = np.searchsorted(self._hashes, g)
         hit = (pos < len(self._hashes)) & (self._hashes[np.minimum(pos, len(self._hashes) - 1)] == g)
         longest = run = 0
@@ -263,5 +263,5 @@ class NgramIndex:
             run = run + 1 if h else 0
             longest = max(longest, run)
         # r consecutive matching interval n-grams span r + n - 1 intervals = r + n melody notes
-        return {"ngrams": int(len(g)), "copied_fraction": round(float(hit.mean()), 4),
+        return {"ngrams": len(g), "copied_fraction": round(float(hit.mean()), 4),
                 "longest_copied_run_notes": int(longest + self.n) if longest else 0}

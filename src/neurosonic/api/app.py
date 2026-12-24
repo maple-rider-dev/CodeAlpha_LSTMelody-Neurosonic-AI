@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from .. import __version__
+from ..cuda import cuda_usable
 from ..inference.loader import RunNotFound, list_runs, run_path
 from ..midi_io import piano_roll_payload
 from ..render.audio import RenderError, render_status, waveform_peaks
@@ -59,8 +60,8 @@ def create_app(settings: Settings | None = None, service: InferenceService | Non
         import torch
 
         return {"status": "ok", "version": __version__,
-                "cuda_available": torch.cuda.is_available(),
-                "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+                "cuda_available": cuda_usable(),
+                "device": torch.cuda.get_device_name(0) if cuda_usable() else None,
                 "model_loaded": svc.active is not None,
                 "render": render_status(), "gpu": gpu.sample()}
 

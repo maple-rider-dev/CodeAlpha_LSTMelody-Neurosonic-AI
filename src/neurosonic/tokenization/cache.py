@@ -74,7 +74,7 @@ class TokenSplit:
     index: list[dict]
 
     @classmethod
-    def load(cls, cache_dir: Path, split: str) -> "TokenSplit":
+    def load(cls, cache_dir: Path, split: str) -> TokenSplit:
         tokens = np.load(cache_dir / f"{split}.tokens.npy", mmap_mode="r")
         index = json.loads((cache_dir / f"{split}.index.json").read_text(encoding="utf-8"))
         return cls(tokens, index)

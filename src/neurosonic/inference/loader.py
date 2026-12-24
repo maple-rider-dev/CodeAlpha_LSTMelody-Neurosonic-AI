@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 import torch
 
+from ..cuda import cuda_usable
 from ..envfile import resolve
 from ..tokenization.base import MusicTokenizer, load_tokenizer
 from ..training.config import ExperimentConfig, from_dict
@@ -99,7 +100,7 @@ def load_model(runs_dir: Path, run_id: str, checkpoint: str = "best", device: st
     path = run_path(runs_dir, run_id) / "checkpoints" / f"{checkpoint}.pt"
     if not path.is_file():
         raise RunNotFound(f"run {run_id!r} has no {checkpoint} checkpoint")
-    dev = torch.device(device if device != "cuda" or torch.cuda.is_available() else "cpu")
+    dev = torch.device(device if device != "cuda" or cuda_usable() else "cpu")
     ck = torch.load(path, map_location="cpu", weights_only=False)
     cfg = from_dict(ck["config"])
     model = build_model(cfg.model, int(ck["vocab_size"]), int(ck["pad_id"]))

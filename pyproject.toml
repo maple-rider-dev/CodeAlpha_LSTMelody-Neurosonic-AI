@@ -49,3 +49,17 @@ markers = ["gpu: requires a CUDA GPU"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+# Explicit, so CI and local runs agree whatever the installed ruff's defaults are.
+select = ["E", "F", "W", "I", "UP", "B", "C4", "RUF"]
+ignore = [
+  "E501",   # long lines: formatting choice, not a defect
+  "B008",   # FastAPI's File()/Depends() defaults are the documented idiom
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Scripts put src/ on sys.path before importing the package; tests call
+# pytest.importorskip for optional dependencies before importing them.
+"scripts/*" = ["E402"]
+"tests/*" = ["E402"]

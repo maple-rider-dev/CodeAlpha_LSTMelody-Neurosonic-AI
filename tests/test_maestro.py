@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 
 from neurosonic.data.maestro import (
-    MaestroError, build_splits, load_metadata, reconcile_files,
+    MaestroError,
+    build_splits,
+    load_metadata,
+    reconcile_files,
 )
 from neurosonic.data.splits import check_disjoint
 

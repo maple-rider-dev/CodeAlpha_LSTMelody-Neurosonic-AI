@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and cite the datasets you train on."
+title: "NEUROSONIC AI: a local research platform for symbolic music generation"
+type: software
+authors:
+  - alias: maple-rider-dev
+repository-code: "https://github.com/maple-rider-dev/CodeAlpha_LSTMelody-Neurosonic-AI"
+license: MIT
+version: 0.0.1
+date-released: "2026-12-24"
+keywords:
+  - music generation
+  - symbolic music
+  - MIDI
+  - LSTM
+  - Transformer
+  - PyTorch
+references:
+  - type: data
+    title: "The MAESTRO Dataset (v3.0.0)"
+    authors:
+      - family-names: Hawthorne
+        given-names: Curtis
+      - family-names: Stasyuk
+        given-names: Andriy
+      - family-names: Roberts
+        given-names: Adam
+      - family-names: Simon
+        given-names: Ian
+      - family-names: Huang
+        given-names: Cheng-Zhi Anna
+      - family-names: Dieleman
+        given-names: Sander
+      - family-names: Elsen
+        given-names: Erich
+      - family-names: Engel
+        given-names: Jesse
+      - family-names: Eck
+        given-names: Douglas
+    year: 2019
+    url: "https://magenta.tensorflow.org/datasets/maestro"
+    license: CC-BY-NC-SA-4.0
+    notes: "Introduced in: Enabling Factorized Piano Music Modeling and Generation with the MAESTRO Dataset. ICLR 2019."
+  - type: thesis
+    title: "Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching"
+    authors:
+      - family-names: Raffel
+        given-names: Colin
+    year: 2016
+    thesis-type: PhD
+    url: "https://colinraffel.com/projects/lmd/"
+    notes: "Source of the Lakh MIDI Dataset v0.1 (CC BY 4.0), which its page asks users to cite."

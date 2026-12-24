@@ -33,6 +33,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
+from neurosonic.cuda import cuda_usable
 from neurosonic.envfile import resolve
 from neurosonic.eval import metrics
 from neurosonic.inference.loader import load_model
@@ -146,7 +147,7 @@ def main() -> int:
     if args.split == "test":
         print("NOTE: evaluating on the TEST split. Use it for final reporting only, not model selection.")
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda" if cuda_usable() else "cpu")
     report = {"created": time.strftime("%Y-%m-%dT%H:%M:%S"), "args": vars(args), "runs": {}}
     shared = None   # prompts/reference/index are shared across runs with the same cache
 
@@ -182,7 +183,7 @@ def main() -> int:
         tg = time.perf_counter()
         conts = generate(lm.model, [p["prompt"] for p in picks], cfg, device)
         gen_s = time.perf_counter() - tg
-        gen_notes = [continuation_notes(tok, p["prompt"], c) for p, c in zip(picks, conts)]
+        gen_notes = [continuation_notes(tok, p["prompt"], c) for p, c in zip(picks, conts, strict=True)]
 
         block = {
             "checkpoint": lm.info() | {"tokenizer": None},
@@ -204,7 +205,7 @@ def main() -> int:
         out_dir = run_dir / "eval"
         sample_dir = out_dir / f"samples_{args.split}_{args.checkpoint}"
         sample_dir.mkdir(parents=True, exist_ok=True)
-        for k, (p, c) in enumerate(list(zip(picks, conts))[: args.save_samples]):
+        for k, (p, c) in enumerate(list(zip(picks, conts, strict=True))[: args.save_samples]):
             stem = f"{k:02d}_{Path(p['file']).stem[:40]}"
             tok.decode_to_file(p["prompt"] + c, sample_dir / f"{stem}_model.mid")
             tok.decode_to_file(p["prompt"] + p["reference"], sample_dir / f"{stem}_real.mid")

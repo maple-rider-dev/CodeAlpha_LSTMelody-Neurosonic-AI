@@ -21,9 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import symusic  # noqa: E402
+import symusic
 
-from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec  # noqa: E402
+from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec
 
 CONFIGS = {
     "remi_8":  TokenizerSpec("remi", {"0_4": 8, "4_12": 4}),

@@ -5,6 +5,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 # Local tool paths (FluidSynth, SoundFont) come from the gitignored .env, if present.
-from neurosonic.envfile import load_dotenv  # noqa: E402
+from neurosonic.envfile import load_dotenv
 
 load_dotenv()

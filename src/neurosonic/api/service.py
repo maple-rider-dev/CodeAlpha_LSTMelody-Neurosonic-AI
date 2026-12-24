@@ -10,10 +10,10 @@ import threading
 import time
 import traceback
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..eval import metrics
 from ..inference.loader import LoadedModel, load_model
@@ -68,7 +68,7 @@ class InferenceService:
         try:
             import torch
             torch.cuda.empty_cache()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         return lm.info()
 
@@ -132,7 +132,7 @@ class InferenceService:
                 raise Conflict("model was unloaded")
             job.generation_ids = self._generate(lm, req)
             job.status = "done"
-        except Exception as e:  # noqa: BLE001 - surfaced to the client
+        except Exception as e:  # surfaced to the client
             job.status, job.error = "failed", f"{type(e).__name__}: {e}"[:500]
             traceback.print_exc()
         finally:
@@ -143,7 +143,7 @@ class InferenceService:
         if req.upload_id:
             prompt = tok.encode_file(self.upload_path(req.upload_id))[: req.prompt_tokens]
             if tok.bos_id is not None and (not prompt or prompt[0] != tok.bos_id):
-                prompt = [tok.bos_id] + prompt[: req.prompt_tokens - 1]
+                prompt = [tok.bos_id, *prompt[: req.prompt_tokens - 1]]
         else:
             prompt = [tok.bos_id] if tok.bos_id is not None else [1]
         if not prompt:

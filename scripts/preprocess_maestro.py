@@ -20,8 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neurosonic.tokenization.cache import cache_id, write_cache_meta, write_split  # noqa: E402
-from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec  # noqa: E402
+from neurosonic.tokenization.cache import cache_id, write_cache_meta, write_split
+from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec
 
 PRESETS = {8: {"0_4": 8, "4_12": 4}, 16: {"0_4": 16, "4_12": 4}, 32: {"0_4": 32, "4_12": 8}}
 _TOK: MiditokTokenizer | None = None
@@ -63,7 +63,7 @@ def main() -> int:
     root = ROOT / args.dataset
     files = sorted(assignment)
     with ProcessPoolExecutor(args.workers, initializer=_init, initargs=(spec.to_dict(),)) as ex:
-        seqs = dict(zip(files, ex.map(_encode, [str(root / f) for f in files], chunksize=8)))
+        seqs = dict(zip(files, ex.map(_encode, [str(root / f) for f in files], chunksize=8), strict=True))
 
     stats = {}
     for split in ("train", "validation", "test"):

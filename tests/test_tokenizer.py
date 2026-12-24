@@ -3,8 +3,8 @@ import pytest
 symusic = pytest.importorskip("symusic")
 pytest.importorskip("miditok")
 
-from neurosonic.tokenization.base import load_tokenizer  # noqa: E402
-from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec, apply_sustain  # noqa: E402
+from neurosonic.tokenization.base import load_tokenizer
+from neurosonic.tokenization.miditok_tok import MiditokTokenizer, TokenizerSpec, apply_sustain
 
 TPQ = 480
 

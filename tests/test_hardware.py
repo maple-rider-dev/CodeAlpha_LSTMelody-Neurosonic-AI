@@ -2,8 +2,9 @@ import pytest
 import torch
 
 from neurosonic import hardware
+from neurosonic.cuda import cuda_usable
 
-gpu = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA GPU not available")
+gpu = pytest.mark.skipif(not cuda_usable(), reason="CUDA GPU not available")
 
 
 def test_environment_info_has_core_fields():

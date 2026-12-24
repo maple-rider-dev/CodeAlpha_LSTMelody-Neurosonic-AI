@@ -54,7 +54,7 @@ def render_wav(midi_path: str | Path, wav_path: str | Path, soundfont: str | Non
     cmd = [fs, "-ni", "-q", "-g", str(gain), "-r", str(sample_rate), "-T", "wav",
            "-F", str(wav_path), str(sf), str(midi_path)]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
     except subprocess.TimeoutExpired as e:
         raise RenderError(f"FluidSynth timed out after {timeout_s}s") from e
     if proc.returncode != 0 or not wav_path.is_file() or wav_path.stat().st_size <= 44:

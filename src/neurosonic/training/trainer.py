@@ -27,6 +27,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
+from ..cuda import cuda_usable
 from ..models.lstm import LSTMLM, LSTMConfig
 from ..models.transformer import TransformerConfig, TransformerLM
 from ..tokenization.cache import load_cache_meta
@@ -88,7 +89,7 @@ def param_groups(model: torch.nn.Module, weight_decay: float):
 class Trainer:
     def __init__(self, cfg: ExperimentConfig, resume: str | Path | None = None,
                  device: str = "cuda", max_steps: int | None = None):
-        if device == "cuda" and not torch.cuda.is_available():
+        if device == "cuda" and not cuda_usable():
             raise RuntimeError("CUDA requested but not available")
         self.device = torch.device(device)
         self.max_steps = max_steps        # optional hard cap (smoke runs / tests)
@@ -148,7 +149,7 @@ class Trainer:
         try:
             from torch.utils.tensorboard import SummaryWriter
             self.tb = SummaryWriter(str(self.run_dir / "tb"))
-        except Exception:  # noqa: BLE001 - tensorboard optional
+        except Exception:  # tensorboard optional
             pass
 
     # ------------------------------------------------------------------ checkpointing
@@ -162,7 +163,7 @@ class Trainer:
             "vocab_size": self.vocab_size, "pad_id": self.pad_id,
             "rng": {"python": random.getstate(), "numpy": np.random.get_state(),
                     "torch": torch.get_rng_state(),
-                    "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None},
+                    "cuda": torch.cuda.get_rng_state_all() if cuda_usable() else None},
         }
 
     def _restore(self, ck: dict) -> None:
@@ -177,7 +178,7 @@ class Trainer:
         random.setstate(r["python"])
         np.random.set_state(r["numpy"])
         torch.set_rng_state(r["torch"])
-        if r["cuda"] is not None and torch.cuda.is_available():
+        if r["cuda"] is not None and cuda_usable():
             torch.cuda.set_rng_state_all(r["cuda"])
 
     def save(self, name: str) -> Path:
@@ -232,7 +233,7 @@ class Trainer:
 
     # ------------------------------------------------------------------ training
     def fit(self) -> dict:
-        t, d = self.cfg.train, self.cfg.data
+        t = self.cfg.train
         self._status("running")
         self.model.train()
         stop_reason = None

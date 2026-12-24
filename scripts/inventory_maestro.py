@@ -24,10 +24,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neurosonic.data.inventory import analyze_midi, find_duplicates, summarize  # noqa: E402
-from neurosonic.data.licenses import MAESTRO  # noqa: E402
-from neurosonic.data.maestro import build_splits, load_metadata, reconcile_files  # noqa: E402
-from neurosonic.data.splits import check_disjoint  # noqa: E402
+from neurosonic.data.inventory import analyze_midi, find_duplicates, summarize
+from neurosonic.data.licenses import MAESTRO
+from neurosonic.data.maestro import build_splits, load_metadata, reconcile_files
+from neurosonic.data.splits import check_disjoint
 
 
 def _analyze(args: tuple[str, str]):

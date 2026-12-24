@@ -7,8 +7,9 @@ cache's cache.json, so a checkpoint always decodes with the tokenizer it was tra
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
